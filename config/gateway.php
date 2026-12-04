@@ -64,7 +64,7 @@ return [
     // Ablauf: POST api.php/_login mit login (Benutzername oder E-Mail) und passwort → Token.
     // Danach bei jeder Anfrage den Token im Header schicken: "Authorization: Bearer mep1.…"
     'sicherheit' => [
-        'aktiv' => false,                       // true = ohne Anmeldung keine Daten (401)
+        'aktiv' => true,                       // true = ohne Anmeldung keine Daten (401)
 
         'login' => [
             'verbindung' => 'login',            // aus 'verbindungen' oben
