@@ -7,6 +7,8 @@ Der Branch `api-2.0` baut diese API zu einem **universellen Gateway** aus: mehre
 > **Stand:** `api.php` ist lauffähig (Version 1, nur MariaDB und JSON, Konfiguration in `config/`, Typprüfung aus der Datenbank, optionale Anmeldung über eine Login-Datenbank). Phase 1 der [Roadmap](#roadmap) ist erledigt. Alles, was mit 🔜 markiert ist, ist geplant und noch nicht umgesetzt.
 >
 > **Für Anwender:** Die Bedienung der API mit allen Hilfe-Befehlen erklärt das [Benutzerhandbuch](HANDBUCH.md).
+>
+> **Für Entwickler:** Jede Datei und Klasse der 2.0 mit Aufgabe, Funktionsnamen und Wertetypen beschreibt der [Klassenplan](KLASSENPLAN.md).
 
 ---
 
@@ -91,7 +93,7 @@ Der Branch `api-2.0` baut diese API zu einem **universellen Gateway** aus: mehre
 
 | Datei / Ordner | Inhalt | Status |
 |---|---|---|
-| `api.php` | Die API (Version 1), eine Datei, prozedural | ✅ läuft, ohne Anmeldung |
+| `api.php` | Die API (Version 1), eine Datei, prozedural | ✅ läuft, Anmeldung optional |
 | `config/gateway.php` | Konfiguration: Ressourcen, Verbindung, Grenzen, CORS | ✅ |
 | `config/.env.example` | Vorlage für `config/.env` (Daten- und Login-Datenbank, `TOKEN_SECRET`, `API_DEBUG`) – `.env` selbst ist nicht im Git | ✅ |
 | `config/.htaccess` | sperrt den Ordner für das Web | ✅ |
@@ -108,8 +110,9 @@ Der Branch `api-2.0` baut diese API zu einem **universellen Gateway** aus: mehre
 | `openapi.yaml` | OpenAPI-3-Beschreibung, Pfade von Hand gepflegt | ✅ (wird ersetzt, siehe [Swagger](#api-dokumentation-swagger)) |
 | `docs.html` | Swagger UI, lädt `openapi.yaml` | ✅ |
 | `HANDBUCH.md` | Benutzerhandbuch mit allen Hilfe-Befehlen | ✅ |
+| `KLASSENPLAN.md` | Plan aller Dateien und Klassen der 2.0: Aufgaben, Funktionsnamen, Wertetypen (ohne Code) | ✅ |
 | `Aufgabe.md` | Aufgabenstellung | – |
-| `api_outerlayer/DataSource.php` | Entwurf für das Treiber-Interface | ⚠️ noch ohne `<?php` und mit UTF-8-BOM, wird in Phase 2 nach `src/Driver/` übernommen |
+| `api_outerlayer/DataSource.php` | Entwurf für das Treiber-Interface | ⚠️ noch ohne `<?php` und mit UTF-8-BOM, geht in Phase 2 in `src/Driver/Driver.php` auf und wird gelöscht |
 
 ---
 
@@ -643,8 +646,11 @@ interface Codec
     public static function typ(): string;          // Kurzname, z. B. 'csv' – auch für ?format=
     public static function verfuegbar(): bool;     // z. B. ist symfony/yaml installiert?
     public function mimeTypes(): array;
+    public function liest(): bool;                 // als Eingabe nutzbar? (SQL: nein)
+    public function schreibt(): bool;              // als Ausgabe nutzbar? (Formular: nein)
     public function decode(string $body): array;   // → Liste von Zeilen
-    public function encode(array $rows): string;
+    public function encodeListe(array $zeilen, array $seite): string;   // JSON mit Hülle, CSV/XML nur Zeilen
+    public function encodeEinzeln(array $zeile): string;
 }
 ```
 
@@ -872,11 +878,11 @@ final class ConnectionManager
     private function aufbauen(string $name): object
     {
         $c = $this->verbindungen[$name]
-            ?? throw new ConfigException("Verbindung \"$name\" ist nicht konfiguriert.");
+            ?? throw new ConfigFehler(["Verbindung \"$name\" ist nicht konfiguriert."]);
 
         $klasse = $this->ersetzen[$c['treiber']]
             ?? $this->connectoren()[$c['treiber']]
-            ?? throw new ConfigException("Treiber \"{$c['treiber']}\" ist nicht verfügbar.");
+            ?? throw new ConfigFehler(["Treiber \"{$c['treiber']}\" ist nicht verfügbar."]);
 
         try {
             return (new $klasse())->verbinden($c);
@@ -1415,24 +1421,29 @@ GET api.php/_openapi   → OpenAPI 3 als JSON
 
 Die bestehende `api.php` wird **nicht neu geschrieben**, sondern Schritt für Schritt in Klassen zerlegt, während sie weiterläuft. `client/index.php` und Swagger dienen dabei als Test, ob noch alles funktioniert. Am Ende ist `api.php` nur noch ein Einstiegspunkt, der den Kernel startet.
 
+Jede Klasse im Einzelnen (Aufgabe, Methoden, Parameter- und Rückgabetypen) und die Reihenfolge der Schritte in Phase 2 stehen im [Klassenplan](KLASSENPLAN.md).
+
 ### Von der Funktion zur Klasse
 
 | Heute in `api.php` | Wird zu |
 |---|---|
-| `antwort()`, `fehler()`, `exceptionBehandeln()` | `Http\Response`, `Http\ErrorHandler` |
-| Routing (Abschnitt 6b) | `Http\Router` |
-| Methode und Override (6c), `eingabeLesen()` | `Http\Request` |
-| `zugangsdaten()`, `anmelden()`, `authDb()`, Prüfung in 6d | **entfällt** (ersetzt durch den optionalen Wächter `kundenschluessel`) |
+| `antwort()`, `fehler()`, `exceptionBehandeln()` | `Http\Response`, `Http\HttpFehler`, `Http\ErrorHandler` |
+| Routing (Abschnitt 6b) | `Http\Router` → `Http\Route` |
+| Methode und Override (6c), `headerLesen()`, Body aus `eingabeLesen()` | `Http\Request` |
+| `anmelden()`, `loginFehler()` (Anmeldung mit der Login-Datenbank ✅) | `Http\Controller\LoginController` + `Security\Login`, `Security\Token` ✅ |
+| `angemeldetesKonto()`, Prüfung in 6d | `Security\TokenWaechter` (ab S1 über den `SecurityCore`) |
 | `ROLLEN` | optional `Security\RollenWaechter`; ohne SecurityCore nur `aktionen` pro Ressource → `Http\ActionGuard` |
 | – (neu) | `Security\SecurityCore`, `Security\Kontext`, `Security\Principal`, Wächter (`IpWaechter`, `KundenschluesselWaechter`, `TokenWaechter` …) |
 | `eingabeLesen()` (JSON/Formular) | `Codec\JsonCodec`, `Codec\FormCodec` |
-| `db()` (Verbindungsaufbau, Singleton) | `Connection\ConnectionManager` + `Connector\PdoConnector` |
+| `db()`, `loginDb()` (Verbindungsaufbau, Singleton) | `Connection\ConnectionManager` + `Connector\PdoConnector` |
 | `spalten()`, `primaerschluessel()`, `primaerschluesselNamen()` | `Driver\PdoDriver::schema()` + `Schema\SchemaCache` |
 | `holen()`, `liste()`, `anlegen()`, `aendern()`, `loeschen()` | `Driver\PdoDriver::get/find/create/update/delete` |
+| Filter, `limit`, `offset`, `sort` in `liste()` | `Query\QueryParser` → `Query\Query` |
 | `namenAngleichen()`, `spalteFinden()`, `felderPruefen()`, `ohneSteuerfelder()` | `Mapping\FieldMapper` |
 | Verweis-Prüfung, `verwendungPruefen()` | `Mapping\ReferenceChecker` |
 | `MYSQL_FEHLER` | Fehlerübersetzung im `PdoDriver` |
 | Übersicht (6e) | `Http\Controller\OverviewController` |
+| Operation und Antwort (6f, 6g) | `Http\Controller\ResourceController` |
 | – (neu) | `Help\HelpController`, `Help\HelpBuilder`, `Help\TextRenderer` |
 | – (neu) | `Plugin\PluginFinder` (findet Connectoren und Codecs) |
 
@@ -1444,12 +1455,15 @@ MyEndPoint/
 ├─ .htaccess
 ├─ README.md
 ├─ HANDBUCH.md                ← Benutzerhandbuch
+├─ KLASSENPLAN.md             ← alle Dateien und Klassen mit Aufgaben und Typen
+├─ login.sql                  ← Vorlage für die Login-Tabelle
 ├─ config/
 │   ├─ gateway.php
 │   ├─ .env                   ← nicht im Git
 │   └─ .env.example
 ├─ bin/                       ← Kommandozeilen-Werkzeuge, alle mit --hilfe
 │   ├─ hilfe.php
+│   ├─ passwort-hash.php       ← Hash für ein Passwort der Login-Tabelle ✅
 │   ├─ config-pruefen.php
 │   ├─ schema-aktualisieren.php
 │   ├─ bausteine-aktualisieren.php
@@ -1458,21 +1472,23 @@ MyEndPoint/
 │   └─ umziehen.php
 ├─ cache/                     ← erzeugt (schema.php, bausteine-*.php), nicht im Git
 ├─ src/
-│   ├─ Http/                  ← Kernel, Router, Request, Response, ErrorHandler, ActionGuard, Controller/
-│   ├─ Help/                  ← HelpController, HelpBuilder, TextRenderer
-│   ├─ Config/                ← ConfigLoader, ConfigValidator
+│   ├─ Http/                  ← Kernel, Router, Route, Request, Response, HttpFehler, ErrorHandler, ActionGuard
+│   │   └─ Controller/        ← Controller (Interface), Resource-, Overview-, Login-, OpenApi-, ConvertController
+│   ├─ Help/                  ← HelpController, HelpBuilder, TextRenderer, OpenApiBuilder
+│   ├─ Config/                ← ConfigLoader, ConfigValidator, ConfigFehler
 │   ├─ Plugin/                ← PluginFinder
 │   ├─ Connection/            ← ConnectionManager, VerbindungFehlgeschlagen
 │   ├─ Connector/             ← Connector + Bausteine (automatisch erkannt): PdoConnector, MongoConnector, FileConnector
 │   ├─ Codec/                 ← Codec, CodecRegistry + Bausteine (automatisch erkannt): JsonCodec, FormCodec, CsvCodec, …
 │   ├─ Driver/                ← Driver, DriverFactory, PdoDriver, MongoDriver, FileDriver
-│   ├─ Security/              ← SecurityCore, Kontext, Principal, Waechter + Bausteine (automatisch erkannt):
+│   ├─ Security/              ← Login, Token, KlartextPasswort ✅, SecurityCore, Kontext, Principal, Waechter
+│   │                            + Bausteine (automatisch erkannt):
 │   │                            IpWaechter, HttpsWaechter, NurLesenWaechter, KundenschluesselWaechter,
 │   │                            TokenWaechter, RollenWaechter, RequestLimitWaechter, AuditWaechter
 │   ├─ Schema/                ← SchemaCache
 │   ├─ Mapping/               ← FieldMapper, TypeCaster, ReferenceChecker, Record
 │   ├─ Query/                 ← Query, QueryParser
-│   └─ Cli/                   ← gemeinsame Hilfe-Ausgabe (--hilfe) für bin/
+│   └─ Cli/                   ← Konsole: gemeinsame Helfer (--hilfe, Optionen, verdeckte Eingabe) für bin/
 ├─ client/index.php
 ├─ docs.html
 ├─ tests/
@@ -1708,7 +1724,7 @@ Sobald die API außerhalb eines geschützten Netzes erreichbar ist oder mehrere 
 - [x] **Datentypen aus der Datenbank** (`Mapping\TypeCaster`, vorgezogen aus Phase 2): Grenzen in der Übersicht, jede Eingabe vor der Datenbank prüfen und umwandeln, Dezimalkomma, Datum `TT.MM.JJJJ`
 - [x] `config/` und interne Ordner per `.htaccess` für das Web gesperrt, CORS nur für erlaubte Adressen
 
-**Phase 2: Zerlegen in Klassen (Verhalten bleibt gleich)**
+**Phase 2: Zerlegen in Klassen (Verhalten bleibt gleich)** – Schritte und Klassen im Einzelnen: [Klassenplan](KLASSENPLAN.md#19-reihenfolge-der-umsetzung-phase-2)
 - [ ] **`ConnectionManager` + `PdoConnector` ersetzen `db()`** (erster Schritt, der Rest von `api.php` läuft unverändert weiter). Verbindungsfehler → `503`.
 - [ ] `ConnectionManager` mit **mehreren Verbindungen** (Ressourcen auf verschiedenen Verbindungen; Voraussetzung für [Eigene Datenbank pro Kunde](#eigene-datenbank-pro-kunde)). Die Einschränkung „eine Verbindung für alle Ressourcen“ im `ConfigValidator` fällt weg.
 - [ ] `Response`, `ErrorHandler`, `Router`, `Request`
