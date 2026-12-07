@@ -9,7 +9,7 @@ final class ConfigFehler extends RuntimeException
     /** @var list<string> $fehler */
     private array $fehler = [];
 
-    public function __construct(array $fehler){
+    public function __construct(array ...$fehler){
         parent::__construct(implode(" | ", $fehler));
         $this->fehler = $fehler;
     }

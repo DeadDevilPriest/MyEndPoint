@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 namespace Gateway\Connector;
 
@@ -10,7 +10,7 @@ class PdoConnector implements Connector
         // TODO: Implement typ() method.
     }
 
-    public static function verfuegbar(): boolean
+    public static function verfuegbar(): bool
     {
         // TODO: Implement verfuegbar() method.
     }
