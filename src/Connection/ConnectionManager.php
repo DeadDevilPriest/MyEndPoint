@@ -66,7 +66,7 @@ final class ConnectionManager
             ?? throw new ConfigFehler(["Verbindung \"$name\" ist nicht konfiguriert."]);
             
         $klasse = $this->ersetzen[$c['treiber']]
-            ?? $this->connectoren()[$c['treiber']
+            ?? $this->connectoren()[$c['treiber']]
             ?? throw new ConfigFehler(["Treiber \"{$c['treiber']}\" ist nicht verfügbar."]);
             
         try {
