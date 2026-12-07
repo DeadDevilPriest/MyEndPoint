@@ -50,7 +50,14 @@ final class ConnectionManager
      */
     public function treiber(string $name): string
     {
-        return $this->connector
+        $c = $this->$treiber[$name]
+            ?? throw new ConfigFehler(["Treiber \"$name\" konnte nicht gefunden werden"]);
+            try {
+                return $c;
+            } catch (Throwable $e) {
+                error_log("Treiber \"$name\" konnte nicht gefunden werden: " . $e->getMessage());
+                throw new ConfigFehler($name);
+            }
     }
 
     private function aufbauen(string $name)
