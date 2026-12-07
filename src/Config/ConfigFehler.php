@@ -1,17 +1,21 @@
 ﻿<?php
+declare(strict_types=1);
+
 namespace Gateway\Config;
 
 use RuntimeException;
 final class ConfigFehler extends RuntimeException
 {
-    /** @var Fehlerliste */
-    private list<string> $fehler = [];
+    /** @var list<string> $fehler */
+    private array $fehler = [];
 
-    public function __construct(string ...$fehler){
+    public function __construct(array ...$fehler){
+        parent::__construct(implode(" | ", $fehler));
         $this->fehler = $fehler;
     }
 
-    public function fehler(): list<string>{
-        return $this->$fehler;
+    /** @return list<string>*/
+    public function fehler(): array{
+        return $this->fehler;
     }
 }

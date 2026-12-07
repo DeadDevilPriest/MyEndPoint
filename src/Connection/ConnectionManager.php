@@ -15,7 +15,7 @@ final class ConnectionManager
     private array $offen = [];
 
     /**
-     * @var array <string, class-string<Connector>>|Null vom PluginFinder befüllt bei bedarf
+     * @var array <string, class-string<Connector>>|null vom PluginFinder befüllt bei bedarf
      */
     private ?array $connector = null;
     /**
@@ -41,7 +41,7 @@ final class ConnectionManager
      */
     public function hat(string $name): bool
     {
-            return $this -> offen[$name] ??= false;
+        return array_key_exists($name, $this -> verbindungen);
     }
 
     /**
@@ -50,38 +50,32 @@ final class ConnectionManager
      */
     public function treiber(string $name): string
     {
-        $c = $this->$treiber[$name]
-            ?? throw new ConfigFehler(["Treiber \"$name\" konnte nicht gefunden werden"]);
-            try {
-                return $c;
-            } catch (Throwable $e) {
-                error_log("Treiber \"$name\" konnte nicht gefunden werden: " . $e->getMessage());
-                throw new ConfigFehler($name);
-            }
+        $c = $this->verbindungen[$name]['treiber']
+            ?? throw new ConfigFehler("Treiber \"$name\" konnte nicht gefunden werden");
+        return $c;
     }
 
-    private function aufbauen(string $name)
+    private function aufbauen(string $name) : object
     {
         $c = $this->verbindungen[$name]
-            ?? throw new ConfigFehler(["Verbindung \"$name\" ist nicht konfiguriert."]);
+            ?? throw new ConfigFehler("Verbindung \"$name\" ist nicht konfiguriert.");
             
         $klasse = $this->ersetzen[$c['treiber']]
             ?? $this->connectoren()[$c['treiber']]
-            ?? throw new ConfigFehler(["Treiber \"{$c['treiber']}\" ist nicht verfügbar."]);
+            ?? throw new ConfigFehler("Treiber \"{$c['treiber']}\" ist nicht verfügbar.");
             
         try {
             return (new $klasse()) -> verbinden($c);
         } catch (Throwable $e) {
-            error_log("Verbindung \"$name\" fehlgeschlagen: " . $e->getMassage());
-            throw new VerbundungFehlgeschlagen($name);
+            error_log("Verbindung \"$name\" fehlgeschlagen: " . $e->getMessage());
+            throw new VerbindungFehlgeschlagen($name);
         }
     }
 
     private function connectoren(): array
     {
-        return $this->connectoren ??= $this->finder?->finden(__DIR__ . '/../Connector', Connector::class) ?? [];
+        return $this->connector ??= $this->finder?->finden(__DIR__ . '/../Connector', Connector::class) ?? [];
     }
 
 
 }
-?>
