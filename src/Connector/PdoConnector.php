@@ -1,8 +1,6 @@
 ﻿<?php
 
-namespace Gateway\Driver;
-
-use Gateway\Connector\Connector;
+namespace Gateway\Connector;
 
 class PdoConnector implements Connector
 {
