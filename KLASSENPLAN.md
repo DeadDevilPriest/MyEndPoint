@@ -33,7 +33,7 @@ Grundlage sind die Architektur im [README](README.md#architektur-und-umbau) und 
 17. [Was am Gerüst zu ändern ist](#17-was-am-gerüst-zu-ändern-ist)
 18. [Festgelegt in diesem Plan](#18-festgelegt-in-diesem-plan)
 19. [Reihenfolge der Umsetzung (Phase 2)](#19-reihenfolge-der-umsetzung-phase-2)
-20. [Offene Entscheidungen](#20-offene-entscheidungen)
+20. [Entscheidungen](#20-entscheidungen)
 
 ---
 
@@ -2124,7 +2124,7 @@ Interne Methoden der Wächter:
 - **`HttpsWaechter`**: `Request::https` ist falsch, und kein vertrauenswürdiger Proxy meldet `X-Forwarded-Proto: https` → 403. Kein Umleiten auf HTTPS: Ein Client hätte Passwort oder Token dann schon unverschlüsselt geschickt.
 - **`NurLesenWaechter`**: alles außer `GET`, `HEAD` und `OPTIONS` → 403.
 - **`RequestLimitWaechter`**: `zaehlerSchluessel()` ergibt z. B. `mep:limit:mueller:29940000` (Kunde bzw. IP + Minute seit 1970). `apcu_inc()` zählt mit 60 Sekunden Lebensdauer. Mehr als `proMinute` → 429, `Retry-After` sind die Sekunden bis zur nächsten Minute. APCu liegt im Speicher **eines** Servers, bei mehreren Servern zählt jeder für sich.
-- **`AuditWaechter`**: merkt sich in `pruefen()` nur Schreibzugriffe (`c`, `u`, `d`). Geschrieben wird erst nach einer erfolgreichen Antwort, z. B. `2026-12-04T10:15:00+01:00 kunde=mueller aktion=u ressource=fahrzeuge id=43`. Dafür braucht es die Schnittstelle `NachDerAntwort` (siehe [Offene Entscheidungen](#20-offene-entscheidungen)).
+- **`AuditWaechter`**: merkt sich in `pruefen()` nur Schreibzugriffe (`c`, `u`, `d`). Geschrieben wird erst nach einer erfolgreichen Antwort, z. B. `2026-12-04T10:15:00+01:00 kunde=mueller aktion=u ressource=fahrzeuge id=43`. Dafür braucht es die Schnittstelle `NachDerAntwort` (siehe [Entscheidungen](#20-entscheidungen)).
 
 ---
 
@@ -2291,13 +2291,13 @@ P3, P4 und S1–S6 folgen der [Roadmap im README](README.md#roadmap). Welche Dat
 
 ---
 
-## 20. Offene Entscheidungen
+## 20. Entscheidungen
 
-Jeweils mit Empfehlung. Zu entscheiden spätestens in der genannten Phase.
+Entschieden am 18.12.2026. Umgesetzt wird jeweils in der genannten Phase.
 
-| Frage | Empfehlung | Wann |
+| Frage | Entscheidung | Umsetzung |
 |---|---|---|
-| Treiber fest in der `DriverFactory` oder als Baustein über den `PluginFinder`? | **fest.** Es gibt nur drei Treiber, und ein neues Backend braucht ohnehin Connector **und** Treiber. Später ist `Driver::typ()` + `PluginFinder` nachrüstbar | P2 |
-| Wie protokolliert `audit` erst **nach** dem erfolgreichen Schreiben? Wächter prüfen vorher | zweites, optionales Interface `NachDerAntwort` mit `danach(Request $request, Kontext $kontext, Response $antwort): void`, das der Kernel nach Schritt 11 aufruft | S6 |
-| Wohin schreibt `bin/klassen-erzeugen.php`? | `src/Model/` (Namespace `Gateway\Model`), mit Kopfkommentar „erzeugt, nicht von Hand ändern“ | P4 |
-| Tests mit PHPUnit über Composer? | **ja**, als `require-dev`. Für den Betrieb in XAMPP bleibt Composer unnötig | ab P2 |
+| Treiber fest in der `DriverFactory` oder als Baustein über den `PluginFinder`? | **fest** in `DriverFactory::TREIBER`. Es gibt nur drei Treiber, ein neues Backend braucht ohnehin Connector **und** Treiber, und die Konstruktoren der Treiber sind verschieden. Später ist `Driver::typ()` + `PluginFinder` nachrüstbar | P2 ✅ |
+| Wie protokolliert `audit` erst **nach** dem erfolgreichen Schreiben? Wächter prüfen vorher | zweites, optionales Interface `NachDerAntwort` mit `danach(Request $request, Kontext $kontext, Response $antwort): void`, das der Kernel nach dem Controller aufruft (wie `afterCompletion` eines `HandlerInterceptor` in Spring) | S6 |
+| Wohin schreibt `bin/klassen-erzeugen.php`? | `src/Model/` (Namespace `Gateway\Model`), mit Kopfkommentar „erzeugt, nicht von Hand ändern“. Der Autoloader braucht dafür keine Änderung | P4 |
+| Tests mit PHPUnit über Composer? | **ja**, `phpunit/phpunit` als `require-dev`, Tests unter `tests/`. Für den Betrieb in XAMPP bleibt Composer unnötig | ab sofort |
