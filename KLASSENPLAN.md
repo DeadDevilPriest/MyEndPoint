@@ -940,7 +940,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
     - Die Gültigkeit ist mindestens 60 Sekunden.
 - **`text($wert)`** macht einen Wert für die Meldung lesbar: einfache Werte als Text, sonst den Typnamen (`array`). So entsteht keine Warnung „Array to string conversion“, wenn in der Config etwas Falsches steht.
 
-### `ConfigFehler` — `src/Config/ConfigFehler.php` ➕ P2
+### `ConfigFehler` — `src/Config/ConfigFehler.php` ✅
 
 **Aufgabe:** Ausnahme für eine fehlerhafte Config. Wird zur Antwort 500.
 
@@ -1008,7 +1008,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 
 ## 8. Connection und Connector
 
-### `ConnectionManager` — `src/Connection/ConnectionManager.php` 🧱 P2
+### `ConnectionManager` — `src/Connection/ConnectionManager.php` ✅
 
 **Aufgabe:** baut Verbindungen auf, erst wenn ein Treiber sie braucht, und höchstens eine pro Request und Verbindungsname. Abfragen stellt er keine. Ersetzt `db()` und `loginDb()`: Die Login-Verbindung ist einfach die Verbindung `login`.
 
@@ -1058,7 +1058,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
   4. Geht das schief, schreibt er nur `getMessage()` ins Log, z. B. `Verbindung "fahrzeuge": SQLSTATE[HY000] [1045] Access denied for user 'root'@'localhost'`, und wirft `VerbindungFehlgeschlagen('fahrzeuge')`. Die ursprüngliche Ausnahme reicht er **nicht** weiter: In ihrem Stacktrace stünde das Passwort.
 - **`connectoren()`** fragt den `PluginFinder` beim ersten Aufruf und merkt sich die Antwort. Ohne Finder (`null`) ist das Ergebnis `[]`, dann gilt nur `ersetzen`.
 
-### `VerbindungFehlgeschlagen` — `src/Connection/VerbindungFehlgeschlagen.php` 🧱 P2
+### `VerbindungFehlgeschlagen` — `src/Connection/VerbindungFehlgeschlagen.php` ✅
 
 **Aufgabe:** Ausnahme, wenn die Datenbank nicht erreichbar ist. Wird zur Antwort 503. Die Meldung enthält weder Host noch Benutzer noch Passwort.
 
@@ -1073,7 +1073,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 
 **Was die Funktion macht:** **`verbindung()`** gibt den Namen zurück. Dass es eine eigene Klasse gibt, hat einen Grund: Der `ErrorHandler` erkennt sie mit `instanceof` und antwortet mit 503 statt 500. 503 heißt: Die API ist in Ordnung, die Datenbank aber gerade nicht erreichbar, später noch einmal versuchen. In Java würde man dafür ebenfalls eine eigene Exception-Klasse anlegen.
 
-### `Connector` — `src/Connector/Connector.php` (Interface) 🧱 P2
+### `Connector` — `src/Connector/Connector.php` (Interface) ✅
 
 **Aufgabe:** Schnittstelle für jedes Backend. Ein Connector baut nur die Verbindung auf.
 
@@ -1089,7 +1089,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 
 | Datei | Status | `typ()` | `verfuegbar()` prüft | `verbinden()` liefert | braucht aus der Config |
 |---|---|---|---|---|---|
-| `PdoConnector.php` | 🧱 P2 | `pdo` | Extension `pdo` und mindestens ein PDO-Treiber (`PDO::getAvailableDrivers()`) | `PDO` mit `ERRMODE_EXCEPTION`, `FETCH_ASSOC`, `EMULATE_PREPARES = false`, nicht persistent | `dsn`, `user`, `pass` |
+| `PdoConnector.php` | ✅ | `pdo` | Extension `pdo` und mindestens ein PDO-Treiber (`PDO::getAvailableDrivers()`) | `PDO` mit `ERRMODE_EXCEPTION`, `FETCH_ASSOC`, `EMULATE_PREPARES = false`, nicht persistent | `dsn`, `user`, `pass` |
 | `MongoConnector.php` | 🧱 P4 | `mongo` | Extension `mongodb` und Klasse `MongoDB\Client` | `MongoDB\Database` | `uri`, `datenbank` |
 | `FileConnector.php` | 🧱 P4 | `datei` | immer `true` | `SplFileInfo` des Ordners. Prüft, ob er existiert und lesbar ist | `ordner`, `format` |
 

@@ -61,7 +61,7 @@ declare(strict_types=1);
  *  und stehen danach als Konstanten bereit:
  *    API_DEBUG       genaue Fehlermeldungen in der Antwort (Standard: aus)
  *    RESSOURCEN      Name in der URL → Tabelle in der Datenbank (Whitelist)
- *    DB_VERBINDUNG   dsn, user, pass der Datenbank
+ *    DB_NAME         Name der Verbindung aus "verbindungen", die alle Ressourcen nutzen
  *    LIMIT_STANDARD  so viele Datensätze liefert eine Liste ohne ?limit=
  *    LIMIT_MAXIMUM   mehr gibt es auch mit ?limit= nicht
  *    CORS_URSPRUENGE Webseiten, die die API per JavaScript aufrufen dürfen
@@ -84,6 +84,8 @@ if (is_file(__DIR__ . '/vendor/autoload.php')) {
 
 use Gateway\Config\ConfigLoader;
 use Gateway\Config\ConfigValidator;
+use Gateway\Connection\ConnectionManager;
+use Gateway\Connector\PdoConnector;
 use Gateway\Http\ErrorHandler;
 use Gateway\Http\HttpFehler;
 use Gateway\Http\Request;
@@ -130,18 +132,25 @@ function datenbankFehler(Throwable $e): Throwable
 
 /* ── 3) DATENBANK ─────────────────────────────────────────────── */
 
-// PDO-Verbindung (Singleton): beim ersten Aufruf aufbauen, danach wiederverwenden
+// Der ConnectionManager des Requests. Einmal in Abschnitt 6a gesetzt, danach nur gelesen.
+// Fällt mit Schritt 8 weg: Dann baut der Kernel ihn und gibt ihn per Konstruktor weiter.
+function verbindungen(?ConnectionManager $neu = null): ConnectionManager
+{
+    static $manager = null;
+    if ($neu !== null) {
+        $manager = $neu;
+    }
+    return $manager ?? throw new LogicException('ConnectionManager ist noch nicht gesetzt.');
+}
+
+// PDO-Verbindung der Ressourcen. Aufgebaut wird sie beim ersten Aufruf, danach wiederverwendet.
+// Ist die Datenbank nicht erreichbar → VerbindungFehlgeschlagen → 503
 function db(): PDO
 {
-    static $pdo = null;
-    if ($pdo instanceof PDO) return $pdo;
-
-    // Zugangsdaten aus config/gateway.php bzw. config/.env
-    $pdo = new PDO(DB_VERBINDUNG['dsn'], DB_VERBINDUNG['user'], DB_VERBINDUNG['pass'], [
-        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES   => false,
-    ]);
+    $pdo = verbindungen()->get(DB_NAME);
+    if (!$pdo instanceof PDO) {
+        throw new LogicException('Verbindung "' . DB_NAME . '" ist keine PDO-Verbindung.');
+    }
     return $pdo;
 }
 
@@ -612,18 +621,16 @@ try {
     }
 
     // Werte aus der Konfiguration für den Rest der Datei bereitstellen (siehe Abschnitt 1)
-    $verbindung = $config['verbindungen'][reset($config['ressourcen'])['verbindung']];
-    define('DB_VERBINDUNG', [
-        'dsn'  => $verbindung['dsn'],
-        'user' => (string) ($verbindung['user'] ?? ''),
-        'pass' => (string) ($verbindung['pass'] ?? ''),
-    ]);
+    // Verbindungen baut der ConnectionManager erst, wenn eine Abfrage sie braucht.
+    // Der PluginFinder kommt mit Schritt 6, bis dahin ist PdoConnector fest eingetragen.
+    verbindungen(new ConnectionManager($config['verbindungen'], null, ['pdo' => PdoConnector::class]));
+    define('DB_NAME', reset($config['ressourcen'])['verbindung']);
     define('RESSOURCEN', array_map(fn(array $r) => $r['quelle'], $config['ressourcen']));
     define('LIMIT_STANDARD', $config['grenzen']['limitStandard']);
     define('LIMIT_MAXIMUM', $config['grenzen']['limitMaximum']);
     define('CORS_URSPRUENGE', array_values($config['cors']['erlaubteUrspruenge'] ?? []));
     $maxAnfrageBytes = (int) ($config['grenzen']['maxAnfrageBytes'] ?? 5 * 1024 * 1024);
-    unset($config, $verbindung);
+    unset($config);
 
     // Alles, was vom Client kommt. Body größer als maxAnfrageBytes → 413
     $request = Request::fromGlobals($maxAnfrageBytes);
