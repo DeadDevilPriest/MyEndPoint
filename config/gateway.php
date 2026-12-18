@@ -34,6 +34,12 @@ return [
         'maxAnfrageBytes' => 5 * 1024 * 1024,   // größerer Body → 413 (schützt den Arbeitsspeicher)
     ],
 
+    // Schema-Cache (cache/schema.php): so viele Sekunden gilt ein gelesenes Schema, 0 = bis zum
+    // nächsten "php bin/schema-aktualisieren.php". Nach ALTER TABLE das Werkzeug aufrufen.
+    'schema' => [
+        'cacheSekunden' => 60,
+    ],
+
     // Webseiten, die die API per JavaScript von einer ANDEREN Adresse aus aufrufen dürfen.
     // client/ und docs.html liegen auf derselben Adresse wie die API und brauchen keinen Eintrag.
     'cors' => [

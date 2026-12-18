@@ -64,7 +64,6 @@ final class ConfigValidator
             $fehler[] = 'ressourcen: mindestens eine Ressource eintragen.';
             $ressourcen = [];
         }
-        $genutzt = [];
         foreach ($ressourcen as $name => $ressource) {
             $name = (string) $name;
             // Name erscheint in der URL; "_" am Anfang ist für _hilfe, _openapi … reserviert
@@ -74,17 +73,12 @@ final class ConfigValidator
             $verbindung = $ressource['verbindung'] ?? null;
             if (!is_string($verbindung) || !isset($verbindungen[$verbindung])) {
                 $fehler[] = "ressourcen.$name: Verbindung \"" . self::text($verbindung) . '" gibt es nicht.';
-            } else {
-                $genutzt[$verbindung] = true;
             }
             if (!is_string($ressource['quelle'] ?? null) || $ressource['quelle'] === '') {
                 $fehler[] = "ressourcen.$name: quelle (Name der Tabelle) fehlt.";
             }
         }
-        if (count($genutzt) > 1) {
-            $fehler[] = 'In Version 1 müssen alle Ressourcen dieselbe Verbindung nutzen (genutzt: '
-                      . implode(', ', array_keys($genutzt)) . '). Mehrere Verbindungen kommen mit dem ConnectionManager (Phase 2).';
-        }
+        // Seit P2 Schritt 2 darf jede Ressource ihre eigene Verbindung haben (ConnectionManager, DriverFactory).
 
         if (isset($config['sicherheit'])) {
             $fehler = array_merge($fehler, self::sicherheit($config['sicherheit'], $verbindungen, $ressourcen));

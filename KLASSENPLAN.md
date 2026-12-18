@@ -940,7 +940,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
     - Die Gültigkeit ist mindestens 60 Sekunden.
 - **`text($wert)`** macht einen Wert für die Meldung lesbar: einfache Werte als Text, sonst den Typnamen (`array`). So entsteht keine Warnung „Array to string conversion“, wenn in der Config etwas Falsches steht.
 
-### `ConfigFehler` — `src/Config/ConfigFehler.php` ➕ P2
+### `ConfigFehler` — `src/Config/ConfigFehler.php` ✅
 
 **Aufgabe:** Ausnahme für eine fehlerhafte Config. Wird zur Antwort 500.
 
@@ -1008,7 +1008,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 
 ## 8. Connection und Connector
 
-### `ConnectionManager` — `src/Connection/ConnectionManager.php` 🧱 P2
+### `ConnectionManager` — `src/Connection/ConnectionManager.php` ✅
 
 **Aufgabe:** baut Verbindungen auf, erst wenn ein Treiber sie braucht, und höchstens eine pro Request und Verbindungsname. Abfragen stellt er keine. Ersetzt `db()` und `loginDb()`: Die Login-Verbindung ist einfach die Verbindung `login`.
 
@@ -1058,7 +1058,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
   4. Geht das schief, schreibt er nur `getMessage()` ins Log, z. B. `Verbindung "fahrzeuge": SQLSTATE[HY000] [1045] Access denied for user 'root'@'localhost'`, und wirft `VerbindungFehlgeschlagen('fahrzeuge')`. Die ursprüngliche Ausnahme reicht er **nicht** weiter: In ihrem Stacktrace stünde das Passwort.
 - **`connectoren()`** fragt den `PluginFinder` beim ersten Aufruf und merkt sich die Antwort. Ohne Finder (`null`) ist das Ergebnis `[]`, dann gilt nur `ersetzen`.
 
-### `VerbindungFehlgeschlagen` — `src/Connection/VerbindungFehlgeschlagen.php` 🧱 P2
+### `VerbindungFehlgeschlagen` — `src/Connection/VerbindungFehlgeschlagen.php` ✅
 
 **Aufgabe:** Ausnahme, wenn die Datenbank nicht erreichbar ist. Wird zur Antwort 503. Die Meldung enthält weder Host noch Benutzer noch Passwort.
 
@@ -1073,7 +1073,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 
 **Was die Funktion macht:** **`verbindung()`** gibt den Namen zurück. Dass es eine eigene Klasse gibt, hat einen Grund: Der `ErrorHandler` erkennt sie mit `instanceof` und antwortet mit 503 statt 500. 503 heißt: Die API ist in Ordnung, die Datenbank aber gerade nicht erreichbar, später noch einmal versuchen. In Java würde man dafür ebenfalls eine eigene Exception-Klasse anlegen.
 
-### `Connector` — `src/Connector/Connector.php` (Interface) 🧱 P2
+### `Connector` — `src/Connector/Connector.php` (Interface) ✅
 
 **Aufgabe:** Schnittstelle für jedes Backend. Ein Connector baut nur die Verbindung auf.
 
@@ -1089,7 +1089,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 
 | Datei | Status | `typ()` | `verfuegbar()` prüft | `verbinden()` liefert | braucht aus der Config |
 |---|---|---|---|---|---|
-| `PdoConnector.php` | 🧱 P2 | `pdo` | Extension `pdo` und mindestens ein PDO-Treiber (`PDO::getAvailableDrivers()`) | `PDO` mit `ERRMODE_EXCEPTION`, `FETCH_ASSOC`, `EMULATE_PREPARES = false`, nicht persistent | `dsn`, `user`, `pass` |
+| `PdoConnector.php` | ✅ | `pdo` | Extension `pdo` und mindestens ein PDO-Treiber (`PDO::getAvailableDrivers()`) | `PDO` mit `ERRMODE_EXCEPTION`, `FETCH_ASSOC`, `EMULATE_PREPARES = false`, nicht persistent | `dsn`, `user`, `pass` |
 | `MongoConnector.php` | 🧱 P4 | `mongo` | Extension `mongodb` und Klasse `MongoDB\Client` | `MongoDB\Database` | `uri`, `datenbank` |
 | `FileConnector.php` | 🧱 P4 | `datei` | immer `true` | `SplFileInfo` des Ordners. Prüft, ob er existiert und lesbar ist | `ordner`, `format` |
 
@@ -1107,7 +1107,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 
 ## 9. Driver und Schema
 
-### `Driver` — `src/Driver/Driver.php` (Interface) 🧱 P2
+### `Driver` — `src/Driver/Driver.php` (Interface) ✅
 
 **Aufgabe:** Schnittstelle für Abfragen an ein Backend, jeweils für **eine** Ressource. Ein Treiber arbeitet mit echten Spaltennamen und übersetzt seine Fehler in `HttpFehler`. Ersetzt den ersten Entwurf `api_outerlayer/DataSource.php`.
 
@@ -1134,7 +1134,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 - **`faehigkeiten()`** sagt, was ein Backend kann, z. B. `['transaktionen' => true]`. Die API fragt das, bevor sie etwas versucht, das nicht geht.
 - **`transaktion($arbeit)`** (P3) funktioniert wie `TransactionTemplate.execute()` in Spring: Transaktion beginnen, `$arbeit()` aufrufen, bestätigen. Wirft `$arbeit` eine Ausnahme, wird alles zurückgenommen und die Ausnahme weitergeworfen.
 
-### `DriverFactory` — `src/Driver/DriverFactory.php` 🧱 P2
+### `DriverFactory` — `src/Driver/DriverFactory.php` ✅
 
 **Aufgabe:** gibt den Treiber für eine Ressource zurück. Die API sagt nicht „baue die Verbindung auf“, sondern „gib mir den Treiber für `fahrzeuge`“.
 
@@ -1173,7 +1173,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
   2. Der `PdoDriver` bekommt dazu die `quellen`: alle Ressourcen auf **derselben** Verbindung mit ihrer Tabelle, z. B. `['fahrzeuge' => 'fahrzeuge', 'fahrzeugtypen' => 'fahrzeugtypen', …]`. Die braucht er für Verweise und die Namensregel.
   3. Der `FileDriver` (P4) bekommt den Codec zum `format` der Verbindung über `CodecRegistry::nachTyp()`.
 
-### `PdoDriver` — `src/Driver/PdoDriver.php` 🧱 P2
+### `PdoDriver` — `src/Driver/PdoDriver.php` ✅
 
 **Aufgabe:** alles SQL für MariaDB und MySQL. Werte gehen nur über Prepared Statements, Tabellen- und Spaltennamen kommen nur aus Config und Schema und stehen in Backticks.
 
@@ -1344,7 +1344,7 @@ Das Schema bilden die Feldnamen aus der Kopfzeile, die Typen kommen aus der Conf
 
 Weil immer die ganze Datei gelesen wird, ist der `FileDriver` nur für kleine Datenmengen gedacht, z. B. ein paar hundert Zeilen.
 
-### `SchemaCache` — `src/Schema/SchemaCache.php` 🧱 P2
+### `SchemaCache` — `src/Schema/SchemaCache.php` ✅
 
 **Aufgabe:** hält das Schema aller Ressourcen in `cache/schema.php`. Heute laufen `SHOW COLUMNS` und die Abfragen an `INFORMATION_SCHEMA` bei jedem Request. Ersetzt das `static $cache` in `spalten()`.
 
@@ -1463,7 +1463,7 @@ Namespace `Gateway\Mapping`.
 - **`GANZZAHLEN`**: Bei `bigint unsigned` endet der Bereich bei `PHP_INT_MAX`, weil PHP keine vorzeichenlosen 64-Bit-Zahlen kennt (Java auch nicht).
 - **`TEXTE`**: Die Grenzen von `TEXT` und `BLOB` zählen **Bytes**, die von `VARCHAR` **Zeichen**. Ein `ä` ist in UTF-8 zwei Bytes lang. Deshalb zählt `cast()` bei `bytes: true` mit `strlen()`, sonst mit `mb_strlen()`.
 
-### `FieldMapper` — `src/Mapping/FieldMapper.php` 🧱 P2
+### `FieldMapper` — `src/Mapping/FieldMapper.php` ✅
 
 **Aufgabe:** übersetzt zwischen API-Namen und Spalten und prüft jede Eingabe gegen das Schema. Alle Fehler einer Eingabe werden gesammelt und zusammen gemeldet.
 
@@ -1504,7 +1504,7 @@ Namespace `Gateway\Mapping`.
 - **`pk()`**: der API-Name des Primärschlüssels, z. B. `'FID'`, oder `null`.
 - **`ohneSteuerfelder()`** ist statisch, weil sie kein Schema braucht. Der Kernel nutzt sie auch, bevor es überhaupt einen `FieldMapper` gibt.
 
-### `ReferenceChecker` — `src/Mapping/ReferenceChecker.php` 🧱 P2
+### `ReferenceChecker` — `src/Mapping/ReferenceChecker.php` ✅
 
 **Aufgabe:** prüft Verweise beim Speichern und Löschen. Fragt dafür den Treiber der Zielressource statt direkt per SQL. Das funktioniert deshalb mit jedem Backend und ab P4 auch über Backend-Grenzen hinweg.
 
@@ -1570,7 +1570,7 @@ Ab S4 wird die Meldung beim Löschen für Aufrufer verallgemeinert, die die verw
 
 Namespace `Gateway\Query`.
 
-### `Query` — `src/Query/Query.php` 🧱 P2
+### `Query` — `src/Query/Query.php` ✅
 
 **Aufgabe:** beschreibt eine Listenabfrage unabhängig vom Backend. Werteobjekt.
 
@@ -1590,7 +1590,7 @@ Namespace `Gateway\Query`.
 
 **Was die Funktion macht:** **`seite(5)`** → `['gesamt' => 5, 'limit' => 2, 'offset' => 0]`. `gesamt` kommt als Parameter, weil erst der Treiber nach der Abfrage weiß, wie viele Treffer es insgesamt gibt.
 
-### `QueryParser` — `src/Query/QueryParser.php` 🧱 P2
+### `QueryParser` — `src/Query/QueryParser.php` ✅
 
 **Aufgabe:** macht aus den URL-Parametern eine `Query`. Ersetzt den Anfang von `liste()`.
 
