@@ -1645,7 +1645,7 @@ P3: Nur Felder aus `filterbar` bzw. `sortierbar` sind erlaubt, wenn die Config s
 
 Namespace `Gateway\Codec`.
 
-### `Codec` — `src/Codec/Codec.php` (Interface) 🧱 P2
+### `Codec` — `src/Codec/Codec.php` (Interface) ✅
 
 **Aufgabe:** Schnittstelle für jedes Format. Ein Codec wandelt nur Text in Zeilen und zurück. Die Werte prüft er nicht, das macht der `FieldMapper`.
 
@@ -1671,7 +1671,7 @@ Antworten, die keine Datensätze sind (Übersicht, Fehler, Löschmeldung, Anmeld
 - **`liest()`** und **`schreibt()`**: Der `SqlCodec` nimmt keine Eingaben an, weil SQL als Eingabe zu riskant zu zerlegen wäre. Der `FormCodec` schreibt keine Antworten, weil niemand Formular-kodierte Antworten braucht.
 - **`encodeListe()`** und **`encodeEinzeln()`** sind getrennt, weil JSON eine Liste in eine Hülle packt (`{daten, gesamt, limit, offset}`), einen einzelnen Datensatz aber nicht. Bei CSV ist ein einzelner Datensatz eine Kopfzeile plus eine Zeile.
 
-### `CodecRegistry` — `src/Codec/CodecRegistry.php` 🧱 P2
+### `CodecRegistry` — `src/Codec/CodecRegistry.php` ✅
 
 **Aufgabe:** wählt den Codec zum `Content-Type` und zum `Accept`-Header. Ersetzt die Formaterkennung in `eingabeLesen()`.
 
@@ -1698,10 +1698,11 @@ Jeder Codec wird höchstens einmal erzeugt und dann wiederverwendet.
 **Was die Funktionen machen:**
 
 - **`fuerEingabe($contentType, $body)`**:
-  1. Kein `Content-Type` und der Body beginnt mit `{` oder `[` → JSON, wie heute.
-  2. Sonst der Codec, in dessen `mimeTypes()` der `Content-Type` steht und der `liest()`.
-  3. Keiner passt → 415 mit der Liste der Formate, die angenommen werden.
-- **`fuerAusgabe($akzeptiert)`** geht die Liste aus `Request::akzeptiert()` der Reihe nach durch. Ein Kurzname (`csv`) wird mit `typ()` verglichen, ein MIME-Type mit `mimeTypes()`. Der erste Codec, der passt und `schreibt()`, gewinnt. `*/*` oder eine leere Liste → JSON. Keiner passt → 406 mit der Liste der möglichen Formate.
+  1. Kein `Content-Type`, `application/x-www-form-urlencoded` oder `text/plain`, und der Body beginnt mit `{` oder `[` → JSON, wie bisher. (`curl -d` ohne `-H` schickt „Formular“, `fetch()` mit einem Text-Body schickt `text/plain`.)
+  2. Kein `Content-Type` oder `text/plain` ohne `{` → Formular, wie bisher. Ein leerer Body braucht keinen Codec (`api.php` liest dann keine Felder).
+  3. Sonst der Codec, in dessen `mimeTypes()` der `Content-Type` steht und der `liest()`. `…+json` zählt als `application/json`.
+  4. Keiner passt → 415 mit der Liste der Formate, die angenommen werden.
+- **`fuerAusgabe($akzeptiert)`** geht die Liste aus `Request::akzeptiert()` der Reihe nach durch. Ein Kurzname (`csv`) wird mit `typ()` verglichen, ein MIME-Type mit `mimeTypes()`. Der erste Codec, der passt und `schreibt()`, gewinnt. `*/*` oder eine leere Liste → JSON, `application/*` → der erste passende. Keiner passt → 406 mit der Liste der möglichen Formate. `api.php` gibt `?format=` allein herein: Ein ausdrücklich gewünschtes Format, das es nicht gibt, ist 406 und fällt nicht still auf JSON zurück. Die Wahl passiert vor dem Speichern, also legt ein `POST …?format=csv` nichts an, solange es CSV nicht gibt.
 - **`alle()`** erzeugt alle verfügbaren Codecs, für `_hilfe/formate`.
 - **`nachTyp('csv')`** gibt den Codec über seinen Kurznamen zurück, für den `FileDriver`. Unbekannt → `ConfigFehler`, denn dann steht in der Config ein Format, das es nicht gibt.
 - **`codecs()`** fragt den `PluginFinder` einmal, nimmt die Typen aus `abschalten` heraus und setzt die Klassen aus `ersetzen` ein.
@@ -1710,8 +1711,8 @@ Jeder Codec wird höchstens einmal erzeugt und dann wiederverwendet.
 
 | Datei | Status | `typ()` | MIME | liest | schreibt | Abhängigkeit | Besonderheiten und interne Methoden |
 |---|---|---|---|---|---|---|---|
-| `JsonCodec.php` | 🧱 P2 | `json` | `application/json` | ✅ | ✅ | – | `decode`: Objekt → eine Zeile, P3 auch eine Liste von Objekten, sonst 400. `encode…`: ohne `\u`-Umlaute, `decimal` als Text |
-| `FormCodec.php` | 🧱 P2 | `formular` | `application/x-www-form-urlencoded`, `multipart/form-data` | ✅ | – | – | `decode`: `parse_str()` → eine Zeile. `multipart` hat der `Request` schon in Text verwandelt |
+| `JsonCodec.php` | ✅ | `json` | `application/json` | ✅ | ✅ | – | `decode`: Objekt → eine Zeile, P3 auch eine Liste von Objekten, sonst 400. `encode…`: ohne `\u`-Umlaute, `decimal` als Text |
+| `FormCodec.php` | ✅ | `formular` | `application/x-www-form-urlencoded`, `multipart/form-data` | ✅ | – | – | `decode`: `parse_str()` → eine Zeile. `multipart` hat der `Request` schon in Text verwandelt |
 | `CsvCodec.php` | 🧱 P3 | `csv` | `text/csv` | ✅ | ✅ | – | `trennzeichen(string $kopfzeile): string` (`;`, `,`, Tab), `ohneBom(string $text): string`, `maskieren(string $zelle): string` (`=`, `+`, `-`, `@` am Anfang → `'` davor, gegen CSV-Injection). Leere Zelle → `null`. Ausgabe mit `;` und BOM für deutsches Excel |
 | `TsvCodec.php` | ➕ P3 | `tsv` | `text/tab-separated-values` | ✅ | ✅ | – | wie CSV mit Tabulator |
 | `XmlCodec.php` | ➕ P3 | `xml` | `application/xml` | ✅ | ✅ | `ext-dom` | `<datensaetze><datensatz><Feld>…`, nur Elemente. Leeres Element → `null`. Externe Entities aus (`LIBXML_NONET`, nie `LIBXML_NOENT`) |

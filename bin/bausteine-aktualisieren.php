@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// Sucht alle Bausteine neu (Connectoren, später Codecs und Wächter) und schreibt cache/bausteine-*.php.
+// Sucht alle Bausteine neu (Connectoren, Codecs, später Wächter) und schreibt cache/bausteine-*.php.
 // In Produktion (automatischSuchen aus) nötig, sobald eine Baustein-Datei hinzukommt oder sich ändert.
 //
 //   php bin/bausteine-aktualisieren.php            neu suchen und anzeigen
@@ -21,7 +21,7 @@ if (in_array($argv[1] ?? '', ['--hilfe', '--help', '-h'], true)) {
     AUFRUF
       php bin/bausteine-aktualisieren.php
 
-    Durchsucht src/Connector (später auch src/Codec und src/Security) und schreibt
+    Durchsucht src/Connector und src/Codec (später auch src/Security) und schreibt
     das Ergebnis nach cache/bausteine-*.php. Zeigt für jeden Baustein, ob er benutzt
     wird oder warum nicht (z. B. fehlende PHP-Extension, doppelter Typ).
     In der Entwicklung (API_DEBUG=1) sucht die API von selbst neu, in Produktion nicht.
@@ -40,7 +40,7 @@ spl_autoload_register(function (string $klasse) use ($projekt): void {
     }
 });
 
-// Ordner → Interface. Codec und Waechter gibt es erst ab Schritt 7 und S1, bis dahin werden sie übersprungen.
+// Ordner → Interface. Waechter gibt es erst ab S1, bis dahin wird er übersprungen.
 $arten = [
     'src/Connector' => 'Gateway\Connector\Connector',
     'src/Codec'     => 'Gateway\Codec\Codec',

@@ -63,7 +63,8 @@ declare(strict_types=1);
  *    PluginFinder (findet die Connectoren selbst)               Schritt 6  (src/Plugin)
  *    DriverFactory, PdoDriver, SchemaCache, Query, QueryParser  Schritt 4  (src/Driver, src/Schema, src/Query)
  *    FieldMapper, ReferenceChecker                              Schritt 5  (src/Mapping)
- *  Was hier noch steht, ziehen die Codecs (Schritt 7) und der Kernel (Schritt 8) zu sich.
+ *    Codec, CodecRegistry, JsonCodec, FormCodec                 Schritt 7  (src/Codec)
+ *  Was hier noch steht, zieht der Kernel (Schritt 8) zu sich (Controller).
  */
 
 // PSR-4: Gateway\Mapping\TypeCaster → src/Mapping/TypeCaster.php.
@@ -81,6 +82,8 @@ if (is_file(__DIR__ . '/vendor/autoload.php')) {
     });
 }
 
+use Gateway\Codec\Codec;
+use Gateway\Codec\CodecRegistry;
 use Gateway\Config\ConfigLoader;
 use Gateway\Config\ConfigValidator;
 use Gateway\Connection\ConnectionManager;
@@ -98,40 +101,16 @@ use Gateway\Query\QueryParser;
 use Gateway\Schema\SchemaCache;
 
 
-/* ── 2) EINGABEN LESEN ────────────────────────────────────────── */
-
-// Liest die gesendeten Daten – egal ob JSON oder Formular, egal mit welcher Methode.
-// Den rohen Body liefert der Request (bei multipart schon als a=1&b=2 nachgebaut).
-// Wird in Schritt 7 durch die Codecs ersetzt.
-function eingabeLesen(Request $request): array
-{
-    $roh = $request->body;
-    $typ = $request->contentType();
-
-    // JSON: am Content-Type zu erkennen – oder daran, dass der Text mit { beginnt
-    if (str_contains($typ, 'json') || str_starts_with(ltrim($roh), '{')) {
-        if (trim($roh) === '') {
-            return [];
-        }
-        $daten = json_decode($roh, true);
-        if (!is_array($daten) || ($daten !== [] && array_is_list($daten))) {
-            throw new HttpFehler(400, 'Ungültiges JSON. Erwartet wird ein Objekt, z. B. {"name": "Golf"}.');
-        }
-        return $daten;
-    }
-
-    // Formular (urlencoded oder multipart): Felder zerlegen
-    parse_str($roh, $daten);
-    return $daten;
-}
-
-
-/* ── 3) OPERATION AUSFÜHREN ───────────────────────────────────────
+/* ── 2) OPERATION AUSFÜHREN ───────────────────────────────────────
  *  Übersicht und CRUD. Zieht in Schritt 8 in den OverviewController und den ResourceController um.
  */
 function ausfuehren(string $methode, string $ressource, ?string $id, array $daten, array $parameter,
-                    string $apiUrl, DriverFactory $treiber, QueryParser $parser): Response
+                    string $apiUrl, DriverFactory $treiber, QueryParser $parser, Codec $ausgabe): Response
 {
+    // Datensätze gehen im gewünschten Format hinaus (Codec), alles andere ist immer JSON
+    $antwort = fn(int $status, string $body): Response
+        => Response::roh($status, $body, $ausgabe->mimeTypes()[0] . '; charset=utf-8');
+
     // Ohne Ressource: Übersicht – so kann jeder Client nachsehen, welche Ressourcen und
     // Felder es gibt, mit Datentyp, Grenzen, Pflichtfeldern und Verweisen
     if ($ressource === '') {
@@ -168,14 +147,15 @@ function ausfuehren(string $methode, string $ressource, ?string $id, array $date
         case 'GET':
             if ($id !== null) {
                 $zeile = $driver->get($id) ?? throw $nichtGefunden($id);
-                return Response::json(200, $mapper->ausgabe($zeile));
+                return $antwort(200, $ausgabe->encodeEinzeln($mapper->ausgabe($zeile)));
             }
             // Bei einer Liste zählen Query-Parameter (und Formularfelder) als Filter
             $query    = $parser->parse(array_merge($daten, FieldMapper::ohneSteuerfelder($parameter)), $mapper);
             $ergebnis = $driver->find($query);
-            return Response::json(200, [
-                'daten' => array_map(fn(array $z): array => $mapper->ausgabe($z), $ergebnis['daten']),
-            ] + $query->seite($ergebnis['gesamt']));
+            return $antwort(200, $ausgabe->encodeListe(
+                array_map(fn(array $z): array => $mapper->ausgabe($z), $ergebnis['daten']),
+                $query->seite($ergebnis['gesamt']),
+            ));
 
         case 'POST':
             if ($id !== null) {
@@ -185,7 +165,7 @@ function ausfuehren(string $methode, string $ressource, ?string $id, array $date
             $zeile = $mapper->eingabe($daten, true);
             $verweise->beimSpeichern($ressource, $zeile);
             $neu   = $mapper->ausgabe($driver->create($zeile));
-            return Response::json(201, $neu)   // 201 = angelegt
+            return $antwort(201, $ausgabe->encodeEinzeln($neu))   // 201 = angelegt
                 ->mitHeader('Location', "$apiUrl/$ressource/" . rawurlencode((string) ($neu[$mapper->pk()] ?? '')));
 
         case 'PUT':
@@ -205,7 +185,7 @@ function ausfuehren(string $methode, string $ressource, ?string $id, array $date
                 throw new HttpFehler(400, 'Keine Felder zum Ändern übergeben.');
             }
             $verweise->beimSpeichern($ressource, $zeile);
-            return Response::json(200, $mapper->ausgabe($driver->update($id, $zeile)));
+            return $antwort(200, $ausgabe->encodeEinzeln($mapper->ausgabe($driver->update($id, $zeile))));
 
         case 'DELETE':
             if ($id === null) {
@@ -226,9 +206,9 @@ function ausfuehren(string $methode, string $ressource, ?string $id, array $date
 }
 
 
-/* ── 4) ABLAUF ────────────────────────────────────────────────── */
+/* ── 3) ABLAUF ────────────────────────────────────────────────── */
 
-// 4a) Fehler abfangen. Bis die Config gelesen ist, gilt debug = aus.
+// 3a) Fehler abfangen. Bis die Config gelesen ist, gilt debug = aus.
 //     Jede Ausnahme wird im ErrorHandler zur Response {fehler, details}, auch
 //     Warnungen (→ ErrorException) und alles außerhalb des try unten.
 $fehlerbehandlung = new ErrorHandler(false);
@@ -253,9 +233,10 @@ try {
     // und die DriverFactory kennt ihn. Sucht nur, wenn der Cache fehlt oder veraltet ist.
     $bausteine = is_array($config['bausteine'] ?? null) ? $config['bausteine'] : [];
     $finder    = new PluginFinder(__DIR__ . '/cache', ($bausteine['automatischSuchen'] ?? $config['debug'] ?? false) === true);
-    // aus bausteine.ersetzen nur die Connectoren, Codecs bekommt später die CodecRegistry
-    $eigeneConnectoren = array_filter(is_array($bausteine['ersetzen'] ?? null) ? $bausteine['ersetzen'] : [],
-        fn(mixed $klasse): bool => is_string($klasse) && is_subclass_of($klasse, Connector::class));
+    // bausteine.ersetzen: die Connectoren für den ConnectionManager, die Codecs für die CodecRegistry
+    $ersetzen = is_array($bausteine['ersetzen'] ?? null) ? $bausteine['ersetzen'] : [];
+    $eigeneConnectoren = array_filter($ersetzen, fn(mixed $k): bool => is_string($k) && is_subclass_of($k, Connector::class));
+    $eigeneCodecs      = array_filter($ersetzen, fn(mixed $k): bool => is_string($k) && is_subclass_of($k, Codec::class));
     $treiberVorhanden = array_keys(array_intersect_key(
         $eigeneConnectoren + $finder->finden(__DIR__ . '/src/Connector', Connector::class),
         DriverFactory::TREIBER,
@@ -275,6 +256,7 @@ try {
     // Treiber, wenn er sie braucht. Den Connector dazu liefert der PluginFinder von oben.
     // In Schritt 8 übernimmt das Kernel::verdrahten().
     $verbindungen = new ConnectionManager($config['verbindungen'], $finder, $eigeneConnectoren);
+    $codecs       = new CodecRegistry($finder, array_values($bausteine['abschalten'] ?? []), $eigeneCodecs);
     $schemaCache  = new SchemaCache(__DIR__ . '/cache/schema.php', (int) ($config['schema']['cacheSekunden'] ?? 60));
     $treiber      = new DriverFactory($verbindungen, $schemaCache, $config['ressourcen']);
     $parser       = new QueryParser($config['grenzen']['limitStandard'], $config['grenzen']['limitMaximum']);
@@ -298,7 +280,7 @@ try {
         ];
     }
 
-    // 4b) Route aus der URL lesen (Router, Route)
+    // 3b) Route aus der URL lesen (Router, Route)
     //     /MyEndPoint/api.php/fahrzeuge/5  → ressource "fahrzeuge", id "5"
     //     /MyEndPoint/api/fahrzeuge/5      → dasselbe (mit der .htaccess)
     //     /MyEndPoint/fahrzeuge/5          → dasselbe (mit der .htaccess)
@@ -310,23 +292,37 @@ try {
         throw new HttpFehler(404, "\"$route->art\" gibt es in dieser Version noch nicht.");
     }
 
-    // 4c) Methode bestimmen und ausführen
+    // 3c) Methode bestimmen und ausführen
     if ($request->methode === 'OPTIONS') {
         $antwort = Response::leer(204);   // CORS-Vorabanfrage des Browsers
     } else {
-        $daten   = eingabeLesen($request);
+        // Body lesen: Der Codec passt zum Content-Type (JSON, Formular). Leerer Body → keine Felder.
+        // Unbekannter Content-Type → 415
+        $zeilen  = trim($request->body) === '' ? []
+            : $codecs->fuerEingabe($request->contentType(), $request->body)->decode($request->body);
+        $request = $request->mitZeilen($zeilen);
+        $daten   = $zeilen[0] ?? [];
         // Formulare können nur GET/POST → gewünschte Methode aus _method, operation oder Header
         $request = $request->mitMethode($request->methodeBestimmen($daten));
 
+        // Antwortformat: ?format=json gilt genau so, sonst der Accept-Header. Passt keins → 406,
+        // und zwar BEVOR etwas gespeichert oder gelöscht wird. Die Übersicht ist immer JSON.
+        $format  = $request->parameter['format'] ?? '';
+        $ausgabe = match (true) {
+            $route->art !== 'ressource'                => $codecs->nachTyp('json'),
+            is_string($format) && trim($format) !== '' => $codecs->fuerAusgabe([strtolower(trim($format))]),
+            default                                    => $codecs->fuerAusgabe($request->akzeptiert()),
+        };
+
         $antwort = ausfuehren($request->methode, $route->ressource ?? '', $route->id,
                               FieldMapper::ohneSteuerfelder($daten), $request->parameter,
-                              $request->basisUrl(), $treiber, $parser);
+                              $request->basisUrl(), $treiber, $parser, $ausgabe);
     }
 } catch (Throwable $e) {
     $antwort = $fehlerbehandlung->handle($e);
 }
 
-// 4d) Antwort ausgeben – die einzige Ausgabe der ganzen Datei
+// 3d) Antwort ausgeben – die einzige Ausgabe der ganzen Datei
 foreach ($corsHeader as $name => $wert) {
     $antwort->mitHeader($name, $wert);
 }
