@@ -31,6 +31,7 @@ return [
     'grenzen' => [
         'limitStandard' => 100,    // so viele Datensätze liefert eine Liste ohne ?limit=
         'limitMaximum'  => 1000,   // mehr gibt es auch mit ?limit= nicht
+        'maxAnfrageBytes' => 5 * 1024 * 1024,   // größerer Body → 413 (schützt den Arbeitsspeicher)
     ],
 
     // Webseiten, die die API per JavaScript von einer ANDEREN Adresse aus aufrufen dürfen.

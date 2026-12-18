@@ -84,6 +84,11 @@ if (is_file(__DIR__ . '/vendor/autoload.php')) {
 
 use Gateway\Config\ConfigLoader;
 use Gateway\Config\ConfigValidator;
+use Gateway\Http\ErrorHandler;
+use Gateway\Http\HttpFehler;
+use Gateway\Http\Request;
+use Gateway\Http\Response;
+use Gateway\Http\Router;
 use Gateway\Mapping\TypeCaster;
 
 // MySQL-Fehler, die der Client verursacht hat → passender Statuscode statt 500.
@@ -102,46 +107,24 @@ const MYSQL_FEHLER = [
 
 
 /* ── 2) ANTWORTEN UND FEHLER ──────────────────────────────────────
- *  Jede Antwort läuft über antwort(): JSON ausgeben, Skript beenden.
- *  Rückgabetyp never = die Funktion kehrt nie zurück.
+ *  Seit Schritt 3 (KLASSENPLAN.md, Abschnitt 19) übernehmen das Klassen aus src/Http:
+ *    throw new HttpFehler(404, '…')   statt fehler(404, '…')
+ *    Response::json(200, $daten)      statt antwort(200, $daten)
+ *    ErrorHandler                     statt exceptionBehandeln()
+ *  Ausgegeben wird nur noch einmal, ganz am Ende von Abschnitt 6.
  */
-function antwort(int $status, mixed $daten = null): never
-{
-    http_response_code($status);
-    if ($daten !== null) {
-        echo json_encode($daten, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE
-                               | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-    }
-    exit;
-}
 
-function fehler(int $status, string $meldung, array $details = []): never
+// MySQL-Fehler, die der Client verursacht hat (Tabelle MYSQL_FEHLER), als HttpFehler mit
+// passendem Status. Die PDOException hängt als Ursache dran, ihre Meldung zeigt der
+// ErrorHandler nur bei debug. Zieht in Schritt 4 in den PdoDriver um.
+function datenbankFehler(Throwable $e): Throwable
 {
-    $daten = ['fehler' => $meldung];
-    if ($details !== []) {
-        $daten['details'] = $details;
+    $nummer = $e instanceof PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;
+    if (!isset(MYSQL_FEHLER[$nummer])) {
+        return $e;
     }
-    antwort($status, $daten);
-}
-
-// Jede Exception, die nirgends gefangen wird, landet hier und wird zu
-// einer JSON-Antwort – statt einer HTML-Fehlerseite, mit der kein Client etwas anfangen kann.
-function exceptionBehandeln(Throwable $e): never
-{
-    $debug   = defined('API_DEBUG') && API_DEBUG;
-    $details = $debug ? [$e->getMessage()] : [];
-    $nummer  = $e instanceof PDOException ? (int) ($e->errorInfo[1] ?? 0) : 0;
-
-    if (isset(MYSQL_FEHLER[$nummer])) {
-        [$status, $meldung] = MYSQL_FEHLER[$nummer];
-        fehler($status, $meldung, $details);
-    }
-    // Ins Log (XAMPP: apache/logs/error.log). Bei Datenbankfehlern NUR die Meldung:
-    // Im Stacktrace von new PDO(…) kann unter PHP 8.1 das Passwort als Argument stehen.
-    error_log($e instanceof PDOException
-        ? 'PDOException: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine()
-        : (string) $e);
-    fehler(500, 'Interner Serverfehler.', $details);
+    [$status, $meldung] = MYSQL_FEHLER[$nummer];
+    return new HttpFehler($status, $meldung, [], [], $e);
 }
 
 
@@ -283,7 +266,7 @@ function primaerschluessel(string $tabelle): string
 {
     $pk = array_keys(array_filter(spalten($tabelle), fn(array $s) => $s['pk']));
     if (count($pk) !== 1) {
-        fehler(500, "Tabelle \"$tabelle\" braucht genau einen Primärschlüssel für Zugriffe per ID.");
+        throw new HttpFehler(500, "Tabelle \"$tabelle\" braucht genau einen Primärschlüssel für Zugriffe per ID.");
     }
     return (string) $pk[0];
 }
@@ -291,11 +274,13 @@ function primaerschluessel(string $tabelle): string
 
 /* ── 4) EINGABEN LESEN UND PRÜFEN ─────────────────────────────── */
 
-// Liest die gesendeten Daten – egal ob JSON oder Formular, egal mit welcher Methode
-function eingabeLesen(): array
+// Liest die gesendeten Daten – egal ob JSON oder Formular, egal mit welcher Methode.
+// Den rohen Body liefert der Request (bei multipart schon als a=1&b=2 nachgebaut).
+// Wird in Schritt 7 durch die Codecs ersetzt.
+function eingabeLesen(Request $request): array
 {
-    $roh = (string) file_get_contents('php://input');
-    $typ = strtolower($_SERVER['CONTENT_TYPE'] ?? '');
+    $roh = $request->body;
+    $typ = $request->contentType();
 
     // JSON: am Content-Type zu erkennen – oder daran, dass der Text mit { beginnt
     if (str_contains($typ, 'json') || str_starts_with(ltrim($roh), '{')) {
@@ -304,17 +289,12 @@ function eingabeLesen(): array
         }
         $daten = json_decode($roh, true);
         if (!is_array($daten) || ($daten !== [] && array_is_list($daten))) {
-            fehler(400, 'Ungültiges JSON. Erwartet wird ein Objekt, z. B. {"name": "Golf"}.');
+            throw new HttpFehler(400, 'Ungültiges JSON. Erwartet wird ein Objekt, z. B. {"name": "Golf"}.');
         }
         return $daten;
     }
 
-    // Formular per POST: PHP hat $_POST schon gefüllt
-    if ($_POST !== []) {
-        return $_POST;
-    }
-
-    // Formulardaten bei PUT/PATCH/DELETE: dafür füllt PHP $_POST nicht → selbst zerlegen
+    // Formular (urlencoded oder multipart): Felder zerlegen
     parse_str($roh, $daten);
     return $daten;
 }
@@ -401,7 +381,7 @@ function felderPruefen(string $tabelle, array $daten, bool $neu): array
         $fehler[] = 'Erlaubte Felder: ' . implode(', ', array_keys($spalten));
     }
     if ($fehler !== []) {
-        fehler(400, 'Ungültige Eingaben.', $fehler);
+        throw new HttpFehler(400, 'Ungültige Eingaben.', $fehler);
     }
     return $felder;
 }
@@ -418,7 +398,7 @@ function holen(string $tabelle, string $id): array
     try {
         $schluesselwert = TypeCaster::cast($id, spalten($tabelle)[$pk]);
     } catch (InvalidArgumentException) {
-        fehler(404, "Datensatz \"$id\" nicht gefunden.");
+        throw new HttpFehler(404, "Datensatz \"$id\" nicht gefunden.");
     }
 
     $abfrage = db()->prepare('SELECT * FROM ' . bezeichner($tabelle) . ' WHERE ' . bezeichner($pk) . ' = ?');
@@ -426,7 +406,7 @@ function holen(string $tabelle, string $id): array
     $zeile = $abfrage->fetch();
 
     if ($zeile === false) {
-        fehler(404, "Datensatz \"$id\" nicht gefunden.");
+        throw new HttpFehler(404, "Datensatz \"$id\" nicht gefunden.");
     }
     return $zeile;
 }
@@ -503,7 +483,7 @@ function liste(string $tabelle, array $parameter): array
     }
 
     if ($fehler !== []) {
-        fehler(400, 'Ungültige Parameter.', $fehler);
+        throw new HttpFehler(400, 'Ungültige Parameter.', $fehler);
     }
 
     $von   = ' FROM ' . bezeichner($tabelle) . ($bedingungen ? ' WHERE ' . implode(' AND ', $bedingungen) : '');
@@ -554,7 +534,7 @@ function aendern(string $tabelle, string $id, array $daten): array
 
     $felder = felderPruefen($tabelle, $daten, false);
     if ($felder === []) {
-        fehler(400, 'Keine Felder zum Ändern übergeben.');
+        throw new HttpFehler(400, 'Keine Felder zum Ändern übergeben.');
     }
 
     $setzen = implode(', ', array_map(fn($s) => bezeichner((string) $s) . ' = ?', array_keys($felder)));
@@ -591,7 +571,7 @@ function verwendungPruefen(string $tabelle, array $zeile): void
             $abfrage->execute([$zeile[$s['verweis']['spalte']]]);
             $anzahl = (int) $abfrage->fetchColumn();
             if ($anzahl > 0) {
-                fehler(409, "Der Datensatz wird noch in \"$andere\" verwendet (Spalte $spalte, Anzahl: $anzahl).");
+                throw new HttpFehler(409, "Der Datensatz wird noch in \"$andere\" verwendet (Spalte $spalte, Anzahl: $anzahl).");
             }
         }
     }
@@ -600,181 +580,174 @@ function verwendungPruefen(string $tabelle, array $zeile): void
 
 /* ── 6) ABLAUF ────────────────────────────────────────────────── */
 
-// 6a) Fehler abfangen, Konfiguration laden, Kopfzeilen setzen
-set_exception_handler('exceptionBehandeln');
-set_error_handler(function (int $nr, string $text, string $datei, int $zeile): bool {
-    if (!(error_reporting() & $nr)) return false;
-    throw new ErrorException($text, 0, $nr, $datei, $zeile);   // Warnung → Exception → JSON
-});
+// 6a) Fehler abfangen. Bis die Config gelesen ist, gilt debug = aus.
+//     Jede Ausnahme wird im ErrorHandler zur Response {fehler, details}, auch
+//     Warnungen (→ ErrorException) und alles außerhalb des try unten.
+$fehlerbehandlung = new ErrorHandler(false);
+$fehlerbehandlung->registrieren();
 
-header('Content-Type: application/json; charset=UTF-8');
+$corsHeader = ['Vary' => 'Origin'];   // Antwort hängt vom Origin ab → Caches dürfen sie nicht vermischen
 
-// Konfiguration laden (config/.env + config/gateway.php) und prüfen.
-// Ist sie fehlerhaft, startet die API nicht: 500, der Grund steht im Log.
 try {
-    $config = ConfigLoader::load(__DIR__ . '/config');
-} catch (Throwable $e) {
-    define('API_DEBUG', false);
-    $meldung = $e instanceof RuntimeException
-        ? $e->getMessage()                                  // z. B. "config/.env fehlt …"
-        : 'config/gateway.php enthält einen Fehler: ' . $e->getMessage() . ' (Zeile ' . $e->getLine() . ')';
-    error_log('Konfiguration: ' . $meldung);
-    fehler(500, 'Konfiguration fehlerhaft.', [$meldung]);   // Meldung enthält keine Zugangsdaten
-}
-
-$konfigFehler = ConfigValidator::validate($config);
-define('API_DEBUG', ($config['debug'] ?? false) === true);
-if ($konfigFehler !== []) {
-    error_log('Konfiguration: ' . implode(' | ', $konfigFehler));
-    fehler(500, 'Konfiguration fehlerhaft. Details im Server-Log' . (API_DEBUG ? '.' : ' oder mit API_DEBUG=1 in der Antwort.'),
-           API_DEBUG ? $konfigFehler : []);
-}
-
-// Werte aus der Konfiguration für den Rest der Datei bereitstellen (siehe Abschnitt 1)
-$verbindung = $config['verbindungen'][reset($config['ressourcen'])['verbindung']];
-define('DB_VERBINDUNG', [
-    'dsn'  => $verbindung['dsn'],
-    'user' => (string) ($verbindung['user'] ?? ''),
-    'pass' => (string) ($verbindung['pass'] ?? ''),
-]);
-define('RESSOURCEN', array_map(fn(array $r) => $r['quelle'], $config['ressourcen']));
-define('LIMIT_STANDARD', $config['grenzen']['limitStandard']);
-define('LIMIT_MAXIMUM', $config['grenzen']['limitMaximum']);
-define('CORS_URSPRUENGE', array_values($config['cors']['erlaubteUrspruenge'] ?? []));
-unset($config, $verbindung);
-
-// CORS: Nur Webseiten aus cors.erlaubteUrspruenge dürfen die API per JavaScript von einer
-// ANDEREN Adresse aus aufrufen. "*" wäre ohne Anmeldung riskant: Jede Webseite, die jemand
-// im internen Netz öffnet, könnte sonst per JavaScript Daten lesen und ändern.
-$ursprung = $_SERVER['HTTP_ORIGIN'] ?? '';
-if (in_array($ursprung, CORS_URSPRUENGE, true)) {
-    header("Access-Control-Allow-Origin: $ursprung");
-    header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    header('Access-Control-Allow-Headers: Content-Type, X-HTTP-Method-Override');
-    header('Access-Control-Expose-Headers: Location');
-}
-header('Vary: Origin');   // Antwort hängt vom Origin ab → Caches dürfen sie nicht vermischen
-
-// 6b) Route aus der URL lesen
-//     /MyEndPoint/api.php/fahrzeuge/5  → ['fahrzeuge', '5']
-//     /MyEndPoint/api/fahrzeuge/5      → dasselbe (mit der .htaccess)
-//     /MyEndPoint/fahrzeuge/5          → dasselbe (mit der .htaccess)
-$pfad   = rawurldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/');
-$skript = $_SERVER['SCRIPT_NAME'];                                    // /MyEndPoint/api.php
-$basis  = rtrim(str_replace('\\', '/', dirname($skript)), '/');       // /MyEndPoint
-
-// Den längsten passenden Anfang abschneiden: mit Endung, ohne Endung, nur der Ordner
-$route = '';
-foreach ([$skript, preg_replace('/\.php$/', '', $skript), $basis] as $anfang) {
-    if ($pfad === $anfang || str_starts_with($pfad, $anfang . '/')) {
-        $route = substr($pfad, strlen($anfang));
-        break;
+    // Konfiguration laden (config/.env + config/gateway.php) und prüfen.
+    // Ist sie fehlerhaft, startet die API nicht: 500, der Grund steht im Log.
+    try {
+        $config = ConfigLoader::load(__DIR__ . '/config');
+    } catch (Throwable $e) {
+        $meldung = $e instanceof RuntimeException
+            ? $e->getMessage()                                  // z. B. "config/.env fehlt …"
+            : 'config/gateway.php enthält einen Fehler: ' . $e->getMessage() . ' (Zeile ' . $e->getLine() . ')';
+        error_log('Konfiguration: ' . $meldung);
+        throw new HttpFehler(500, 'Konfiguration fehlerhaft. Details im Server-Log.');
     }
-}
 
-$segmente = array_values(array_filter(explode('/', $route), fn($s) => $s !== ''));
-if (count($segmente) > 2) {
-    fehler(404, 'Unbekannter Pfad. Aufbau: api.php/<ressource> oder api.php/<ressource>/<id>');
-}
-$ressource = strtolower($segmente[0] ?? '');
-$id        = $segmente[1] ?? null;
-
-$https  = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-$apiUrl = ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $skript;
-
-// 6c) Methode bestimmen
-$methode = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
-if ($methode === 'OPTIONS') antwort(204);    // CORS-Vorabanfrage des Browsers
-if ($methode === 'HEAD')    $methode = 'GET'; // wie GET, den Inhalt verwirft der Webserver
-
-$daten = eingabeLesen();
-
-// Formulare können nur GET/POST → gewünschte Methode aus _method, operation oder Header
-if ($methode === 'POST') {
-    $wunsch   = $daten['_method'] ?? $daten['operation'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? 'POST';
-    $erlaubt  = ['GET' => 'GET', 'POST' => 'POST', 'PUT' => 'PUT', 'UPDATE' => 'PUT',
-                 'PATCH' => 'PATCH', 'DELETE' => 'DELETE'];
-    $methode  = is_string($wunsch) ? ($erlaubt[strtoupper(trim($wunsch))] ?? '') : '';
-    if ($methode === '') {
-        fehler(400, 'Unbekannte Operation. Erlaubt: GET, POST, PUT (oder UPDATE), PATCH, DELETE.');
+    $konfigFehler = ConfigValidator::validate($config);
+    define('API_DEBUG', ($config['debug'] ?? false) === true);
+    $fehlerbehandlung = new ErrorHandler(API_DEBUG);   // ab jetzt mit dem echten debug-Wert
+    $fehlerbehandlung->registrieren();
+    if ($konfigFehler !== []) {
+        error_log('Konfiguration: ' . implode(' | ', $konfigFehler));
+        throw new HttpFehler(500, 'Konfiguration fehlerhaft. Details im Server-Log'
+            . (API_DEBUG ? '.' : ' oder mit API_DEBUG=1 in der Antwort.'), $konfigFehler);
     }
-}
 
-$daten = ohneSteuerfelder($daten);
+    // Werte aus der Konfiguration für den Rest der Datei bereitstellen (siehe Abschnitt 1)
+    $verbindung = $config['verbindungen'][reset($config['ressourcen'])['verbindung']];
+    define('DB_VERBINDUNG', [
+        'dsn'  => $verbindung['dsn'],
+        'user' => (string) ($verbindung['user'] ?? ''),
+        'pass' => (string) ($verbindung['pass'] ?? ''),
+    ]);
+    define('RESSOURCEN', array_map(fn(array $r) => $r['quelle'], $config['ressourcen']));
+    define('LIMIT_STANDARD', $config['grenzen']['limitStandard']);
+    define('LIMIT_MAXIMUM', $config['grenzen']['limitMaximum']);
+    define('CORS_URSPRUENGE', array_values($config['cors']['erlaubteUrspruenge'] ?? []));
+    $maxAnfrageBytes = (int) ($config['grenzen']['maxAnfrageBytes'] ?? 5 * 1024 * 1024);
+    unset($config, $verbindung);
 
-// 6d) Ohne Ressource: Übersicht – so kann jeder Client nachsehen, welche Ressourcen und
-//     Felder es gibt, mit Datentyp, Grenzen, Pflichtfeldern und Verweisen
-if ($ressource === '') {
-    if ($methode !== 'GET') {
-        fehler(405, 'Auf der Übersicht ist nur GET erlaubt.');
-    }
-    $uebersicht = [];
-    foreach (RESSOURCEN as $name => $tabelle) {
-        $uebersicht[$name] = ['url' => "$apiUrl/$name", 'felder' => spalten($tabelle)];
-    }
-    antwort(200, ['ressourcen' => $uebersicht]);
-}
+    // Alles, was vom Client kommt. Body größer als maxAnfrageBytes → 413
+    $request = Request::fromGlobals($maxAnfrageBytes);
 
-if (!isset(RESSOURCEN[$ressource])) {
-    fehler(404, "Unbekannte Ressource \"$ressource\".",
-           ['Verfügbar: ' . implode(', ', array_keys(RESSOURCEN))]);
-}
-$tabelle = RESSOURCEN[$ressource];
-$daten   = namenAngleichen($tabelle, $daten);   // "fid" → "FID"
-
-// Formulare können die ID nicht in die URL schreiben → sie darf auch als Feld kommen,
-// das wie der Primärschlüssel heißt (z. B. <input type="hidden" name="id" value="5">)
-if ($id === null && in_array($methode, ['PUT', 'PATCH', 'DELETE'], true)) {
-    $pk = primaerschluessel($tabelle);
-    if (isset($daten[$pk]) && is_scalar($daten[$pk]) && trim((string) $daten[$pk]) !== '') {
-        $id = trim((string) $daten[$pk]);
-        unset($daten[$pk]);
-    }
-}
-
-// 6e) Operation ausführen – zuerst Status und Daten festlegen, ausgegeben wird am Ende
-$status = 200;
-
-switch ($methode) {
-    case 'GET':
-        // Bei einer Liste zählen Query-Parameter (und Formularfelder) als Filter
-        $ergebnis = $id === null
-            ? liste($tabelle, namenAngleichen($tabelle, array_merge($daten, ohneSteuerfelder($_GET))))
-            : holen($tabelle, $id);
-        break;
-
-    case 'POST':
-        if ($id !== null) {
-            header('Allow: GET, PUT, PATCH, DELETE');
-            fehler(405, "Zum Anlegen POST an api.php/$ressource senden – ohne ID.");
-        }
-        $ergebnis = anlegen($tabelle, $daten);
-        $status   = 201;   // 201 = angelegt
-        header("Location: $apiUrl/$ressource/" . rawurlencode((string) $ergebnis[primaerschluessel($tabelle)]));
-        break;
-
-    case 'PUT':
-    case 'PATCH':
-        if ($id === null) {
-            fehler(400, "ID fehlt, z. B. PUT api.php/$ressource/5");
-        }
-        $ergebnis = aendern($tabelle, $id, $daten);
-        break;
-
-    case 'DELETE':
-        if ($id === null) {
-            fehler(400, "ID fehlt, z. B. DELETE api.php/$ressource/5");
-        }
-        $ergebnis = [
-            'meldung'   => "Datensatz \"$id\" wurde gelöscht.",
-            'geloescht' => loeschen($tabelle, $id),
+    // CORS: Nur Webseiten aus cors.erlaubteUrspruenge dürfen die API per JavaScript von einer
+    // ANDEREN Adresse aus aufrufen. "*" wäre ohne Anmeldung riskant: Jede Webseite, die jemand
+    // im internen Netz öffnet, könnte sonst per JavaScript Daten lesen und ändern.
+    $ursprung = $request->header('origin');
+    if (in_array($ursprung, CORS_URSPRUENGE, true)) {
+        $corsHeader += [
+            'Access-Control-Allow-Origin'   => $ursprung,
+            'Access-Control-Allow-Methods'  => 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+            'Access-Control-Allow-Headers'  => 'Content-Type, X-HTTP-Method-Override',
+            'Access-Control-Expose-Headers' => 'Location',
         ];
-        break;
+    }
 
-    default:
-        header('Allow: GET, POST, PUT, PATCH, DELETE, OPTIONS');
-        fehler(405, "Methode $methode wird nicht unterstützt.");
+    // 6b) Route aus der URL lesen (Router, Route)
+    //     /MyEndPoint/api.php/fahrzeuge/5  → ressource "fahrzeuge", id "5"
+    //     /MyEndPoint/api/fahrzeuge/5      → dasselbe (mit der .htaccess)
+    //     /MyEndPoint/fahrzeuge/5          → dasselbe (mit der .htaccess)
+    //     Unbekannte Ressource oder mehr als zwei Teile → 404
+    $route  = (new Router(array_keys(RESSOURCEN)))->route($request);
+    $apiUrl = $request->basisUrl();
+
+    if ($route->art !== 'uebersicht' && $route->art !== 'ressource') {
+        // _login, _hilfe, _openapi und _convert kommen mit späteren Schritten (P2 Schritt 8, P3, P4)
+        throw new HttpFehler(404, "\"$route->art\" gibt es in dieser Version noch nicht.");
+    }
+    $ressource = $route->ressource ?? '';
+    $id        = $route->id;
+
+    // 6c) Methode bestimmen
+    if ($request->methode === 'OPTIONS') {
+        $antwort = Response::leer(204);   // CORS-Vorabanfrage des Browsers
+    } else {
+        $daten   = eingabeLesen($request);
+        // Formulare können nur GET/POST → gewünschte Methode aus _method, operation oder Header
+        $request = $request->mitMethode($request->methodeBestimmen($daten));
+        $methode = $request->methode;
+        $daten   = ohneSteuerfelder($daten);
+
+        $antwort = ausfuehren($methode, $ressource, $id, $daten, $request->parameter, $apiUrl);
+    }
+} catch (Throwable $e) {
+    $antwort = $fehlerbehandlung->handle(datenbankFehler($e));
 }
 
-// 6f) Antwort ausgeben
-antwort($status, $ergebnis);
+// 6f) Antwort ausgeben – die einzige Ausgabe der ganzen Datei
+foreach ($corsHeader as $name => $wert) {
+    $antwort->mitHeader($name, $wert);
+}
+$antwort->senden();
+
+
+/* ── 7) OPERATION AUSFÜHREN ───────────────────────────────────────
+ *  6d und 6e als Funktion, damit sie eine Response zurückgeben kann.
+ *  Zieht in Schritt 8 in den OverviewController und den ResourceController um.
+ */
+function ausfuehren(string $methode, string $ressource, ?string $id, array $daten,
+                    array $parameter, string $apiUrl): Response
+{
+    // 6d) Ohne Ressource: Übersicht – so kann jeder Client nachsehen, welche Ressourcen und
+    //     Felder es gibt, mit Datentyp, Grenzen, Pflichtfeldern und Verweisen
+    if ($ressource === '') {
+        if ($methode !== 'GET') {
+            throw new HttpFehler(405, 'Auf der Übersicht ist nur GET erlaubt.', [], ['Allow' => 'GET, OPTIONS']);
+        }
+        $uebersicht = [];
+        foreach (RESSOURCEN as $name => $tabelle) {
+            $uebersicht[$name] = ['url' => "$apiUrl/$name", 'felder' => spalten($tabelle)];
+        }
+        return Response::json(200, ['ressourcen' => $uebersicht]);
+    }
+
+    $tabelle = RESSOURCEN[$ressource];
+    $daten   = namenAngleichen($tabelle, $daten);   // "fid" → "FID"
+
+    // Formulare können die ID nicht in die URL schreiben → sie darf auch als Feld kommen,
+    // das wie der Primärschlüssel heißt (z. B. <input type="hidden" name="id" value="5">)
+    if ($id === null && in_array($methode, ['PUT', 'PATCH', 'DELETE'], true)) {
+        $pk = primaerschluessel($tabelle);
+        if (isset($daten[$pk]) && is_scalar($daten[$pk]) && trim((string) $daten[$pk]) !== '') {
+            $id = trim((string) $daten[$pk]);
+            unset($daten[$pk]);
+        }
+    }
+
+    // 6e) Operation ausführen
+    switch ($methode) {
+        case 'GET':
+            // Bei einer Liste zählen Query-Parameter (und Formularfelder) als Filter
+            return Response::json(200, $id === null
+                ? liste($tabelle, namenAngleichen($tabelle, array_merge($daten, ohneSteuerfelder($parameter))))
+                : holen($tabelle, $id));
+
+        case 'POST':
+            if ($id !== null) {
+                throw new HttpFehler(405, "Zum Anlegen POST an api.php/$ressource senden – ohne ID.",
+                                     [], ['Allow' => 'GET, PUT, PATCH, DELETE']);
+            }
+            $ergebnis = anlegen($tabelle, $daten);
+            return Response::json(201, $ergebnis)   // 201 = angelegt
+                ->mitHeader('Location', "$apiUrl/$ressource/"
+                    . rawurlencode((string) $ergebnis[primaerschluessel($tabelle)]));
+
+        case 'PUT':
+        case 'PATCH':
+            if ($id === null) {
+                throw new HttpFehler(400, "ID fehlt, z. B. PUT api.php/$ressource/5");
+            }
+            return Response::json(200, aendern($tabelle, $id, $daten));
+
+        case 'DELETE':
+            if ($id === null) {
+                throw new HttpFehler(400, "ID fehlt, z. B. DELETE api.php/$ressource/5");
+            }
+            return Response::json(200, [
+                'meldung'   => "Datensatz \"$id\" wurde gelöscht.",
+                'geloescht' => loeschen($tabelle, $id),
+            ]);
+
+        default:
+            throw new HttpFehler(405, "Methode $methode wird nicht unterstützt.",
+                                 [], ['Allow' => 'GET, POST, PUT, PATCH, DELETE, OPTIONS']);
+    }
+}

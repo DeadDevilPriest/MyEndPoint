@@ -464,7 +464,7 @@ Namespace `Gateway\Http`. Alles, was mit HTTP zu tun hat: Request lesen, Route f
 
   Immer gesetzt wird `Vary: Origin`, bei aktiver Anmeldung `Vary: Origin, Authorization` und `Cache-Control: private`. Ein fremder Origin bekommt keine CORS-Header, und der Browser blockiert die Antwort.
 
-### `Request` — `src/Http/Request.php` 🧱 P2
+### `Request` — `src/Http/Request.php` ✅
 
 **Aufgabe:** alles, was vom Client kommt, als unveränderliches Objekt. Außer `fromGlobals()` liest kein Teil der API `$_SERVER`, `$_GET`, `$_POST` oder `php://input`.
 
@@ -508,7 +508,7 @@ Namespace `Gateway\Http`. Alles, was mit HTTP zu tun hat: Request lesen, Route f
 - **`mitMethode()`** und **`mitZeilen()`** geben eine Kopie mit dem neuen Wert zurück, wie die `with…`-Methoden unveränderlicher Klassen in Java.
 - **`basisUrl()`** baut aus `https`, dem `Host`-Header und `skript` die Adresse der API, z. B. `http://localhost/MyEndPoint/api.php`. Der `Host` kommt vom Client. Er wird deshalb nur für Links genutzt, nie für eine Sicherheitsentscheidung.
 
-### `Route` — `src/Http/Route.php` ➕ P2
+### `Route` — `src/Http/Route.php` ✅
 
 **Aufgabe:** Ergebnis des Routers, ein Werteobjekt.
 
@@ -540,7 +540,7 @@ Bei der Hilfe zu einer Ressource ist auch `ressource` gesetzt, denn sie ist durc
 
 **Was die Funktion macht:** **`mitId()`** sagt, ob eine ID in der Adresse stand. Der `ResourceController` entscheidet damit zum Beispiel zwischen Liste und einzelnem Datensatz.
 
-### `Router` — `src/Http/Router.php` 🧱 P2
+### `Router` — `src/Http/Router.php` ✅
 
 **Aufgabe:** macht aus dem Pfad eine `Route`.
 
@@ -570,7 +570,7 @@ Bei der Hilfe zu einer Ressource ist auch `ressource` gesetzt, denn sie ist durc
 - **`segmente($pfad, $skript)`** schneidet den Anfang ab, wie heute in 6b. Er probiert `/MyEndPoint/api.php`, `/MyEndPoint/api` (ohne Endung, über `.htaccess`) und `/MyEndPoint` (nur der Ordner) und nimmt den längsten, der passt. Den Rest zerlegt er mit `explode('/')`, leere Teile fallen weg. Beispiel: `/MyEndPoint/api/fahrzeuge/5/` → `['fahrzeuge', '5']`.
 - **`reserviert($segment)`** übersetzt die festen Namen: `_login` → `login`, `_hilfe` → `hilfe`, `_openapi` → `openapi`, `_convert` → `convert`, sonst `null`. Deshalb darf kein Ressourcenname mit `_` beginnen, das prüft der `ConfigValidator`.
 
-### `Response` — `src/Http/Response.php` 🧱 P2
+### `Response` — `src/Http/Response.php` ✅
 
 **Aufgabe:** sammelt Status, Header und Body und gibt sie am Ende einmal aus. Bis dahin wird nichts gesendet, deshalb lässt sich jede Antwort testen.
 
@@ -610,7 +610,7 @@ Bei der Hilfe zu einer Ressource ist auch `ressource` gesetzt, denn sie ist durc
 
 Der Unterschied zu heute: `antwort()` gibt aus und beendet das Skript mit `exit`. Eine `Response` wird **zurückgegeben** und erst ganz am Ende gesendet. Deshalb lässt sich jede Antwort im Test prüfen, ohne dass etwas ausgegeben wird.
 
-### `HttpFehler` — `src/Http/HttpFehler.php` ➕ P2
+### `HttpFehler` — `src/Http/HttpFehler.php` ✅
 
 **Aufgabe:** Ausnahme für jede Antwort mit Fehlercode. Ersetzt `fehler()`, das heute sofort ausgibt und das Skript beendet.
 
@@ -632,7 +632,7 @@ Der Unterschied zu heute: `antwort()` gibt aus und beendet das Skript mit `exit`
 
 **Was die Funktionen machen:** `status()`, `details()` und `header()` geben die Werte zurück. Der Sinn der Klasse liegt im **Werfen**: Eine Klasse tief unten, z. B. der `FieldMapper`, wirft `new HttpFehler(400, 'Ungültige Eingaben.', $fehler)`. Die Ausnahme läuft an allen Aufrufern vorbei bis zum `catch` im Kernel. Keine Klasse dazwischen muss wissen, wie man antwortet.
 
-### `ErrorHandler` — `src/Http/ErrorHandler.php` 🧱 P2
+### `ErrorHandler` — `src/Http/ErrorHandler.php` ✅
 
 **Aufgabe:** macht aus jeder Ausnahme eine `Response` im Format `{fehler, details, hilfe}` und loggt sie, ohne Passwörter preiszugeben.
 
