@@ -350,7 +350,7 @@ Das ist der wichtigste Unterschied zu heute: `fehler()` gibt sofort aus und been
 
 ## 4. Einstieg: `api.php`
 
-**Status:** ✅ Version 1 (≈ 950 Zeilen in Funktionen). **Ziel P2:** nur noch Einstiegspunkt.
+**Status:** ✅ P2: nur noch Einstiegspunkt (Autoloader, `ErrorHandler`, `(new Kernel(__DIR__))->handle()->senden()`).
 
 **Aufgabe heute:** alles, Abschnitt 1–6.
 **Aufgabe am Ende von P2:**
@@ -393,7 +393,7 @@ Die Datei bleibt, damit `api.php/<ressource>/<id>`, die Formulare und `client/in
 
 Namespace `Gateway\Http`. Alles, was mit HTTP zu tun hat: Request lesen, Route finden, Antwort bauen, Fehler ausgeben.
 
-### `Kernel` — `src/Http/Kernel.php` 🧱 P2
+### `Kernel` — `src/Http/Kernel.php` ✅
 
 **Aufgabe:** baut pro Request alle Dienste einmal zusammen und führt die zwölf Schritte aus. Er ist der einzige Ort, an dem Dienste mit `new` verdrahtet werden. Sicherheitsklassen lädt er nur, wenn sie gebraucht werden.
 
@@ -410,7 +410,7 @@ Namespace `Gateway\Http`. Alles, was mit HTTP zu tun hat: Request lesen, Route f
 
 | Methode | Parameter | Rückgabe | Aufgabe |
 |---|---|---|---|
-| `handle` | `Request $request` | `Response` | führt den Ablauf aus. Fängt jede Ausnahme und gibt sie an den `ErrorHandler` |
+| `handle` | `?Request $request = null` | `Response` | führt den Ablauf aus. Fängt jede Ausnahme und gibt sie an den `ErrorHandler`. `null` = `Request::fromGlobals()` mit `grenzen.maxAnfrageBytes` aus der Config (die kennt `api.php` noch nicht), Tests geben einen Request herein |
 
 | Intern (private) | Parameter | Rückgabe | Aufgabe |
 |---|---|---|---|
@@ -697,7 +697,7 @@ Der Unterschied zu heute: `antwort()` gibt aus und beendet das Skript mit `exit`
 
   Beispiel `treibstoffe` mit `'r'`: `GET, OPTIONS`.
 
-### `Controller` — `src/Http/Controller/Controller.php` (Interface) 🧱 P2
+### `Controller` — `src/Http/Controller/Controller.php` (Interface) ✅
 
 **Aufgabe:** gemeinsame Schnittstelle aller Controller. Liegt heute als `src/Http/Controller.php` (mit BOM und Tippfehler) im Gerüst und wird verschoben, siehe [Abschnitt 17](#17-was-am-gerüst-zu-ändern-ist).
 
@@ -707,7 +707,7 @@ Der Unterschied zu heute: `antwort()` gibt aus und beendet das Skript mit `exit`
 
 **Welche Werte es verwendet:** Jeder Controller bekommt dieselben drei Objekte: den `Request` (was gefragt wurde), die `Route` (welche Ressource, welche ID) und den `Kontext` (wer fragt). Zurück kommt eine `Response`. Weil alle Controller dieselbe Schnittstelle haben, ruft der Kernel jeden gleich auf, ohne zu wissen, welcher es ist (Polymorphie wie bei Java-Interfaces).
 
-### `ResourceController` — `src/Http/Controller/ResourceController.php` ➕ P2
+### `ResourceController` — `src/Http/Controller/ResourceController.php` ✅
 
 **Aufgabe:** CRUD einer Ressource (heute 6f und 6g). Kennt Treiber, Mapper und Codecs, aber kein SQL.
 
@@ -763,7 +763,7 @@ Der Unterschied zu heute: `antwort()` gibt aus und beendet das Skript mit `exit`
 - **`treiberFuer()`**: `DriverFactory::fuer($ressource, $kontext->verbindung())`.
 - **`mapperFuer()`** erzeugt den `FieldMapper` aus dem Schema des Treibers und den Feld-Einstellungen der Ressource.
 
-### `OverviewController` — `src/Http/Controller/OverviewController.php` ➕ P2
+### `OverviewController` — `src/Http/Controller/OverviewController.php` ✅
 
 **Aufgabe:** `GET api.php` ohne Ressource (heute 6e): alle Ressourcen mit URL und Feldern, dazu `angemeldet`, wenn jemand angemeldet ist. Ab S4 nur die Ressourcen, die die Rolle sieht.
 
@@ -777,7 +777,7 @@ Der Unterschied zu heute: `antwort()` gibt aus und beendet das Skript mit `exit`
 
 **Was die Funktion macht:** **`handle()`** geht alle Ressourcen durch. Ab S4 nimmt er nur die, die `Kontext::sieht()` erlaubt. Für jede holt er das Schema über den Treiber und die sichtbaren Felder über `FieldMapper::felder()`. Die `url` ist `basisUrl()` + `/` + Name. Weil die Schemas aus dem `SchemaCache` kommen, braucht die Übersicht keine Abfrage an die Datenbank, wenn der Cache aktuell ist.
 
-### `LoginController` — `src/Http/Controller/LoginController.php` ➕ P2
+### `LoginController` — `src/Http/Controller/LoginController.php` ✅
 
 **Aufgabe:** `POST api.php/_login` (heute `anmelden()` und `loginFehler()`). Prüft Benutzername oder E-Mail und Passwort und gibt einen Token aus. Ab S5 auch einen Kundenschlüssel.
 
@@ -2015,7 +2015,7 @@ Zurück kommt ein `Konto` (`['id' => 7, 'name' => 'anna', 'email' => 'anna@examp
 - **`reihenfolge(['rollen', 'token'])`** → `['token', 'rollen']`, denn `rollen` braucht `identitaet` und `token` liefert sie. Sonst bleibt die Reihenfolge der Config. Braucht ein Wächter etwas, das keiner liefert → `ConfigFehler` „Wächter "rollen" braucht "identitaet", aber kein Wächter liefert es.“
 - **`waechter($typ)`** holt die Klasse über den `PluginFinder` und erzeugt sie mit `(einstellung[typ] ?? [], verbindungen)`. Unbekannter oder nicht verfügbarer Typ → `ConfigFehler`. Ein konfigurierter Wächter, der nicht geladen werden kann, darf **nie** still übersprungen werden.
 
-#### `Kontext` — `src/Security/Kontext.php` ➕ S1
+#### `Kontext` — `src/Security/Kontext.php` ✅ P2-Teil (`anonym`, `principal`, `anmelden`, `verbindung`, `verbindungSetzen`), Rest ➕ S1
 
 **Aufgabe:** trägt durch den Request, wer anfragt und was er darf. Ohne SecurityCore ist er immer anonym.
 
@@ -2051,7 +2051,7 @@ In P2, noch ohne SecurityCore, erzeugt der Kernel den Kontext und der `TokenWaec
 - **`darf('fahrzeuge', 'u')`**: ohne Rollen-Wächter immer `true`, sonst kommt `u` in `rechte['fahrzeuge']` vor?
 - **`sieht()`**: ohne Rollen immer `true`, sonst sind die Rechte für die Ressource nicht leer?
 
-#### `Principal` — `src/Security/Principal.php` ➕ S1
+#### `Principal` — `src/Security/Principal.php` ✅ P2-Teil (`anonym`, `ausKonto`, `istAnonym`), `ausKunde` und `rolle` ➕ S3/S4
 
 **Aufgabe:** wer anfragt. Werteobjekt.
 
@@ -2086,7 +2086,7 @@ Alle liegen in `src/Security/`, enden auf `…Waechter.php` und setzen `Waechter
 
 | Datei | Status | `typ()` | braucht | liefert | Einstellung | `pruefen()` | Ablehnung |
 |---|---|---|---|---|---|---|---|
-| `TokenWaechter.php` | ➕ P2 (aus `angemeldetesKonto()`), ab S1 Baustein | `token` | – | `identitaet` | `header`, `token`, `login` | Header lesen, Präfix abschneiden (Groß-/Kleinschreibung egal), `Token::verify()`, Konto per `Login::find()` (S5: Kunde aus der Config), `Kontext::anmelden()` | 401 mit Hinweis auf `POST /_login` |
+| `TokenWaechter.php` | ✅ P2 (aus `angemeldetesKonto()`, vom Kernel direkt aufgerufen), ab S1 Baustein | `token` | – | `identitaet` | `header`, `token`, `login` | Header lesen, Präfix abschneiden (Groß-/Kleinschreibung egal), `Token::verify()`, Konto per `Login::find()` (S5: Kunde aus der Config), `Kontext::anmelden()` | 401 mit Hinweis auf `POST /_login` |
 | `KundenschluesselWaechter.php` | ➕ S3 | `kundenschluessel` | – | `identitaet` | `header`, `kunden`, `token.nurToken` | SHA-256 des Schlüssels mit `hash_equals()` gegen **alle** Kunden (gleiche Laufzeit), `aktiv` prüfen, Principal mit Rolle, Verbindung setzen (S3b) | 401 |
 | `RollenWaechter.php` | ➕ S4 | `rollen` | `identitaet` | – | `rollen` | Recht = Rolle ∩ `aktionen`. Rechte aller Ressourcen in den Kontext (für den Hilfe-Filter) | leer → 404, Aktion fehlt → 403 |
 | `IpWaechter.php` | ➕ S2 | `ip` | – | – | `ip.erlaubt`, `ip.vertrauenswuerdigeProxys` | Client-IP gegen die erlaubten Netze | 403 |
