@@ -117,7 +117,9 @@ final class ConnectionManager
         $treiber = $this->treiber($name);
         $klasse  = $this->ersetzen[$treiber]
             ?? $this->connectoren()[$treiber]
-            ?? throw new ConfigFehler("Unbekannter Treiber \"$treiber\" bei Verbindung \"$name\".");
+            ?? throw new ConfigFehler("Unbekannter Treiber \"$treiber\" bei Verbindung \"$name\". Vorhanden: "
+                . (implode(', ', array_keys($this->ersetzen + $this->connectoren())) ?: 'keiner')
+                . '. Fehlt eine PHP-Extension? php bin/bausteine-aktualisieren.php zeigt den Grund.');
 
         // 3. Verbinden. Nur getMessage() loggen und die ursprüngliche Ausnahme NICHT weitergeben:
         //    In ihrem Stacktrace stünde das Passwort.
@@ -136,7 +138,6 @@ final class ConnectionManager
      */
     private function connectoren(): array
     {
-        // PluginFinder::finden() kommt mit Schritt 6. Bis dahin ist $finder immer null.
         return $this->connectoren ??= $this->finder?->finden(__DIR__ . '/../Connector', Connector::class) ?? [];
     }
 }

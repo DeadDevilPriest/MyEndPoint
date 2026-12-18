@@ -10,10 +10,17 @@ namespace Gateway\Config;
  */
 final class ConfigValidator
 {
-    // Treiber, die es in Version 1 gibt. Weitere kommen mit dem ConnectionManager (Phase 2).
-    private const TREIBER = ['pdo'];
+    // Interfaces, die ein Baustein in bausteine.ersetzen umsetzen kann. Codec und Waechter
+    // zählen erst, wenn es sie gibt (Schritt 7 und S1): interface_exists() ist bis dahin false.
+    private const BAUSTEINE = ['Gateway\\Connector\\Connector', 'Gateway\\Codec\\Codec', 'Gateway\\Security\\Waechter'];
 
-    public static function validate(array $config): array
+    /**
+     * @param array<string, mixed> $config
+     * @param list<string>         $treiber Treiber, die es gibt: Connector gefunden und verfügbar UND in der
+     *                                      DriverFactory eingetragen. Ermittelt api.php mit dem PluginFinder.
+     * @return list<string> Fehler, leer = alles in Ordnung
+     */
+    public static function validate(array $config, array $treiber = ['pdo']): array
     {
         $fehler = [];
 
@@ -45,10 +52,14 @@ final class ConfigValidator
             $verbindungen = [];
         }
         foreach ($verbindungen as $name => $verbindung) {
-            $treiber = $verbindung['treiber'] ?? null;
-            if (!in_array($treiber, self::TREIBER, true)) {
-                $fehler[] = "verbindungen.$name: Treiber \"" . self::text($treiber) . '" gibt es in Version 1 nicht (nur: '
-                          . implode(', ', self::TREIBER) . ').';
+            $art = $verbindung['treiber'] ?? null;
+            if (!in_array($art, $treiber, true)) {
+                $fehler[] = "verbindungen.$name: Treiber \"" . self::text($art) . '" ist nicht verfügbar (verfügbar: '
+                          . (implode(', ', $treiber) ?: 'keiner') . '). Fehlt eine PHP-Extension oder der Connector? '
+                          . 'php bin/bausteine-aktualisieren.php zeigt den Grund.';
+            }
+            if ($art !== 'pdo') {
+                continue;   // dsn braucht nur PDO. Mongo (uri) und Datei (ordner) prüfen ihre Connectoren
             }
             $dsn = $verbindung['dsn'] ?? null;
             if (!is_string($dsn) || $dsn === '') {
@@ -80,8 +91,50 @@ final class ConfigValidator
         }
         // Seit P2 Schritt 2 darf jede Ressource ihre eigene Verbindung haben (ConnectionManager, DriverFactory).
 
+        if (isset($config['bausteine'])) {
+            $fehler = array_merge($fehler, self::bausteine($config['bausteine']));
+        }
         if (isset($config['sicherheit'])) {
             $fehler = array_merge($fehler, self::sicherheit($config['sicherheit'], $verbindungen, $ressourcen));
+        }
+        return $fehler;
+    }
+
+    // Bausteine: Die Klassen in "ersetzen" müssen existieren und einen Baustein umsetzen (Connector, Codec, Waechter).
+    // Sonst merkt man den Tippfehler erst, wenn die Verbindung gebraucht wird.
+    private static function bausteine(mixed $bausteine): array
+    {
+        if (!is_array($bausteine)) {
+            return ['bausteine muss ein Array sein.'];
+        }
+        $fehler = [];
+        if (!is_bool($bausteine['automatischSuchen'] ?? false)) {
+            $fehler[] = 'bausteine.automatischSuchen muss true oder false sein.';
+        }
+        $abschalten = $bausteine['abschalten'] ?? [];
+        if (!is_array($abschalten) || !array_is_list($abschalten) || array_filter($abschalten, 'is_string') !== $abschalten) {
+            $fehler[] = 'bausteine.abschalten muss eine Liste von Typen sein, z. B. [\'xlsx\'].';
+        }
+
+        $ersetzen = $bausteine['ersetzen'] ?? [];
+        if (!is_array($ersetzen)) {
+            return [...$fehler, 'bausteine.ersetzen muss ein Array Typ → Klasse sein, z. B. [\'pdo\' => App\\MeinPdoConnector::class].'];
+        }
+        $interfaces = array_filter(self::BAUSTEINE, 'interface_exists');
+        foreach ($ersetzen as $typ => $klasse) {
+            if (!is_string($typ) || $typ === '') {
+                $fehler[] = 'bausteine.ersetzen: Der Schlüssel muss der Typ sein, z. B. \'pdo\'.';
+                continue;
+            }
+            if (!is_string($klasse) || !class_exists($klasse)) {
+                $fehler[] = "bausteine.ersetzen.$typ: Klasse \"" . self::text($klasse) . '" gibt es nicht (Namespace und Dateiname prüfen).';
+                continue;
+            }
+            $passend = array_filter($interfaces, fn(string $i): bool => is_subclass_of($klasse, $i));
+            if ($passend === []) {
+                $fehler[] = "bausteine.ersetzen.$typ: $klasse ist kein Baustein. Erlaubt sind Klassen, die "
+                          . implode(' oder ', array_map(fn(string $i): string => substr($i, strrpos($i, '\\') + 1), $interfaces)) . ' umsetzen.';
+            }
         }
         return $fehler;
     }
