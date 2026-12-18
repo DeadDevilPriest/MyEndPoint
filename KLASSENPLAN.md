@@ -99,7 +99,7 @@ Die API arbeitet mit Arrays (README: „alles in Arrays“). Die Formen, die imm
 | `Seite` | `array{gesamt: int, limit: int, offset: int}` | Seitenangaben einer Liste |
 | `Bedingung` | `array{feld: string, op: string, wert: Wert\|list<Wert>}` | ein Filter. `op`: `eq`, `like` ✅, dazu 🔜 P3 `ne`, `gt`, `gte`, `lt`, `lte`, `in` |
 | `Sortierung` | `array{feld: string, absteigend: bool}` | eine Sortierangabe |
-| `Config` | `array` | Rückgabe von `config/gateway.php`: `debug`, `grenzen`, `cors`, `verbindungen`, `ressourcen`, `sicherheit`, 🔜 `bausteine` |
+| `Config` | `array` | Rückgabe von `config/gateway.php`: `debug`, `grenzen`, `cors`, `verbindungen`, `ressourcen`, `sicherheit`, `bausteine` ✅ |
 | `Verbindungsconfig` | `array{treiber: string, dsn?: string, user?: string, pass?: string, uri?: string, datenbank?: string, ordner?: string, format?: string}` | ein Eintrag aus `verbindungen` |
 | `Ressourcenconfig` | `array{verbindung: string, quelle: string, beschreibung?: string, aktionen?: string, felder?: array, verweise?: array<string, string>, sicherheit?: list<string>, filterbar?: list<string>, sortierbar?: list<string>}` | ein Eintrag aus `ressourcen` |
 | `Konto` | `array{id: int\|string, name: string, email: string}` | ein Konto aus der Login-Tabelle ✅ |
@@ -903,15 +903,15 @@ Namespace `Gateway\Config`.
 
 | Konstante | Typ | Inhalt |
 |---|---|---|
-| `TREIBER` | `list<string>` | `['pdo']`. Entfällt in P2, siehe unten |
+| ~~`TREIBER`~~ | – | ✅ entfallen: Die Treiber kommen als Parameter `$treiber` |
 
 **Änderungen:**
 
 | Phase | Änderung |
 |---|---|
-| P2 | neue Signatur `validate(Config $config, list<string> $treiber): list<string>`. `$treiber` sind die Typen der gefundenen Connectoren, statt fest `['pdo']` |
+| P2 ✅ | neue Signatur `validate(Config $config, list<string> $treiber = ['pdo']): list<string>`. `$treiber` sind die Typen der gefundenen Connectoren, die auch die `DriverFactory` kennt, statt fest `['pdo']`. `dsn` wird nur bei `pdo` geprüft |
 | P2 | Regel „alle Ressourcen auf einer Verbindung“ fällt weg (mehrere Verbindungen) |
-| P2 | `bausteine.ersetzen`: Klasse existiert und setzt das passende Interface um |
+| P2 ✅ | `bausteine.ersetzen`: Klasse existiert und setzt das passende Interface um (`bausteine()`) |
 | P3 | `aktionen` nur aus `c`, `r`, `u`, `d`. `verweise` zeigen auf existierende Ressourcen |
 | S1 | Wächter gefunden, Abhängigkeiten erfüllt, Einstellungen vollständig |
 | S3b | jede `verbindung` eines Kunden existiert |
@@ -959,7 +959,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 
 ## 7. Plugin
 
-### `PluginFinder` — `src/Plugin/PluginFinder.php` 🧱 P2
+### `PluginFinder` — `src/Plugin/PluginFinder.php` ✅
 
 **Aufgabe:** findet Bausteine, indem er einen Ordner durchsucht: Connectoren, Codecs und Wächter. Das Ergebnis speichert er in `cache/bausteine-<md5>.php`. In der Entwicklung sucht er neu, sobald sich der Ordner ändert. In Produktion sucht er nur auf Befehl.
 
@@ -975,7 +975,7 @@ Damit die Klasse übersichtlich bleibt, wird `validate()` in private Teilprüfun
 |---|---|---|---|
 | `suchen` | `string $ordner, string $interface` | `array{gefunden: array<string, class-string>, meldungen: list<string>}` | `glob("*<Endung>.php")`, `class_exists()`, Reflection (instanziierbar, setzt das Interface um), `verfuegbar()` |
 | `cacheDatei` | `string $interface` | `string` | Pfad der Cache-Datei für dieses Interface |
-| `cacheAktuell` | `string $datei, string $ordner` | `bool` | `filemtime()` von Cache und Ordner vergleichen |
+| `cacheAktuell` | `string $datei, string $ordner` | `bool` | `filemtime()` von Cache, Ordner und den Dateien darin vergleichen (eine bearbeitete Datei ändert die Zeit des Ordners nicht) |
 | `cacheSchreiben` | `string $datei, array $daten` | `void` | atomar: Temp-Datei, dann `rename()`. Nicht beschreibbar → Warnung ins Log |
 
 | Ordner | Interface | Endung |
@@ -2162,7 +2162,7 @@ Interne Methoden der Wächter:
 | `bin/hilfe.php` | 🧱 P4 | `php bin/hilfe.php` | listet alle Werkzeuge mit einer Zeile Beschreibung | `Konsole`, `TextRenderer` | 0 |
 | `bin/config-pruefen.php` | 🧱 P4 | `php bin/config-pruefen.php [--verbindungen]` | Config laden und prüfen, Bausteine prüfen (`PluginFinder::pruefen()`). Mit `--verbindungen` jede Verbindung testweise aufbauen. Warnt, wenn der SecurityCore aus ist und die API nicht nur auf localhost läuft | `ConfigLoader`, `ConfigValidator`, `PluginFinder`, `ConnectionManager` | 0 = in Ordnung, 1 = Fehler |
 | `bin/schema-aktualisieren.php` | 🧱 P2 | `php bin/schema-aktualisieren.php` | `SchemaCache::leeren()`, dann das Schema aller Ressourcen neu lesen. Gibt Ressource und Anzahl der Felder aus | `SchemaCache`, `DriverFactory` | 0, bei Datenbankfehler 1 |
-| `bin/bausteine-aktualisieren.php` | 🧱 P4 (umbenennen, siehe Abschnitt 17) | `php bin/bausteine-aktualisieren.php` | `PluginFinder::neuSuchen()` für Connector, Codec und Waechter. Zeigt gefundene und fehlende Bausteine, weist bei OPcache auf den Neustart hin | `PluginFinder` | 0 |
+| `bin/bausteine-aktualisieren.php` | ✅ (Codec und Waechter, sobald es ihre Interfaces gibt) | `php bin/bausteine-aktualisieren.php` | `PluginFinder::neuSuchen()` für Connector, Codec und Waechter. Zeigt gefundene und fehlende Bausteine, weist bei OPcache auf den Neustart hin | `PluginFinder` | 0 |
 | `bin/schluessel-erzeugen.php` | ➕ S3 | `php bin/schluessel-erzeugen.php <kunde>` | 32 Byte Zufall als Hex, **einmal** anzeigen, dazu die `.env`-Zeile `KEY_<KUNDE>_HASH=<sha256>` und die Zeile für `kunden` in der Config | `Konsole` | 0, ohne Kundennamen 1 |
 | `bin/klassen-erzeugen.php` | 🧱 P4 | `php bin/klassen-erzeugen.php [--probelauf]` | pro Ressource eine Klasse, die von `Record` erbt, mit typisierten Gettern und Settern, nach `src/Model/` | `DriverFactory`, `Record` | 0 |
 | `bin/umziehen.php` | 🧱 P4 | `php bin/umziehen.php <ressource> --nach=<verbindung> [--probelauf]` | liest seitenweise über den Quell-Treiber und schreibt über den Ziel-Treiber. Prüft vorher, ob die Felder passen | `DriverFactory`, `Query` | 0, bei Fehler 1 |
@@ -2234,7 +2234,7 @@ Mit PHPUnit, je eine Testklasse pro Klasse. Tests brauchen keinen Webserver, wei
 |---|---|---|---|
 | `src/Http/Controller.php` | UTF-8-BOM, kein `<?php`, Tippfehler `Contoller` | nach `src/Http/Controller/Controller.php` verschieben, so wie `Connector/Connector.php`, `Codec/Codec.php` und `Driver/Driver.php` | P2 |
 | `api_outerlayer/DataSource.php` | UTF-8-BOM, kein `<?php` | löschen, ersetzt durch `Driver` | P2 |
-| `bin/baustein-aktualisieren.php` | heißt im README und HANDBUCH `bausteine-aktualisieren.php` | umbenennen | P4 |
+| `bin/baustein-aktualisieren.php` | heißt im README und HANDBUCH `bausteine-aktualisieren.php` | ✅ umbenannt | P4 |
 | leere Gerüst-Dateien | PHP lädt sie ohne Fehler, aber die Klasse fehlt dann | erst füllen, wenn ihr Schritt dran ist. Der `PluginFinder` überspringt leere Dateien (`class_exists()` ist `false`) | – |
 
 **Fehlende Dateien**, anzulegen in ihrem Schritt:

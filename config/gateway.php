@@ -40,6 +40,15 @@ return [
         'cacheSekunden' => 60,
     ],
 
+    // Bausteine (Connectoren, später Codecs und Wächter) findet der PluginFinder selbst:
+    // neue Datei, z. B. src/Connector/MongoConnector.php, in den Ordner legen, fertig.
+    // Das Ergebnis steht in cache/bausteine-*.php. Neu suchen: php bin/bausteine-aktualisieren.php
+    'bausteine' => [
+        'automatischSuchen' => ($env['API_DEBUG'] ?? '0') === '1',   // Entwicklung: ja, Produktion: nur auf Befehl
+        'abschalten'        => [],   // gefunden, aber nicht anbieten, z. B. ['csv'] (ab den Codecs, Schritt 7)
+        'ersetzen'          => [],   // eigene Klasse statt der gefundenen, z. B. ['pdo' => Gateway\Connector\MeinPdoConnector::class]
+    ],
+
     // Webseiten, die die API per JavaScript von einer ANDEREN Adresse aus aufrufen dürfen.
     // client/ und docs.html liegen auf derselben Adresse wie die API und brauchen keinen Eintrag.
     'cors' => [

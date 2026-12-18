@@ -10,8 +10,9 @@ declare(strict_types=1);
 use Gateway\Config\ConfigLoader;
 use Gateway\Config\ConfigValidator;
 use Gateway\Connection\ConnectionManager;
-use Gateway\Connector\PdoConnector;
+use Gateway\Connector\Connector;
 use Gateway\Driver\DriverFactory;
+use Gateway\Plugin\PluginFinder;
 use Gateway\Schema\SchemaCache;
 
 if (PHP_SAPI !== 'cli') {
@@ -50,7 +51,16 @@ try {
     fwrite(STDERR, 'Konfiguration: ' . $e->getMessage() . PHP_EOL);
     exit(1);
 }
-$fehler = ConfigValidator::validate($config);
+$bausteine = is_array($config['bausteine'] ?? null) ? $config['bausteine'] : [];
+$finder    = new PluginFinder($projekt . '/cache', true);   // Werkzeug: immer den aktuellen Stand des Ordners
+$eigeneConnectoren = array_filter(is_array($bausteine['ersetzen'] ?? null) ? $bausteine['ersetzen'] : [],
+    fn(mixed $klasse): bool => is_string($klasse) && is_subclass_of($klasse, Connector::class));
+$treiberVorhanden = array_keys(array_intersect_key(
+    $eigeneConnectoren + $finder->finden($projekt . '/src/Connector', Connector::class),
+    DriverFactory::TREIBER,
+));
+
+$fehler = ConfigValidator::validate($config, $treiberVorhanden);
 if ($fehler !== []) {
     fwrite(STDERR, "Konfiguration fehlerhaft:\n  - " . implode("\n  - ", $fehler) . PHP_EOL);
     exit(1);
@@ -58,7 +68,7 @@ if ($fehler !== []) {
 
 $cache   = new SchemaCache($projekt . '/cache/schema.php', 0);
 $treiber = new DriverFactory(
-    new ConnectionManager($config['verbindungen'], null, ['pdo' => PdoConnector::class]),
+    new ConnectionManager($config['verbindungen'], $finder, $eigeneConnectoren),
     $cache,
     $config['ressourcen'],
 );

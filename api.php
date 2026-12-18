@@ -60,6 +60,7 @@ declare(strict_types=1);
  *  Die Arbeit machen seit Phase 2 die Klassen in src/ (KLASSENPLAN.md, Abschnitt 19):
  *    Request, Router, Response, ErrorHandler, HttpFehler        Schritt 3  (src/Http)
  *    ConnectionManager, PdoConnector                            Schritt 1  (src/Connection, src/Connector)
+ *    PluginFinder (findet die Connectoren selbst)               Schritt 6  (src/Plugin)
  *    DriverFactory, PdoDriver, SchemaCache, Query, QueryParser  Schritt 4  (src/Driver, src/Schema, src/Query)
  *    FieldMapper, ReferenceChecker                              Schritt 5  (src/Mapping)
  *  Was hier noch steht, ziehen die Codecs (Schritt 7) und der Kernel (Schritt 8) zu sich.
@@ -83,7 +84,7 @@ if (is_file(__DIR__ . '/vendor/autoload.php')) {
 use Gateway\Config\ConfigLoader;
 use Gateway\Config\ConfigValidator;
 use Gateway\Connection\ConnectionManager;
-use Gateway\Connector\PdoConnector;
+use Gateway\Connector\Connector;
 use Gateway\Driver\DriverFactory;
 use Gateway\Http\ErrorHandler;
 use Gateway\Http\HttpFehler;
@@ -92,6 +93,7 @@ use Gateway\Http\Response;
 use Gateway\Http\Router;
 use Gateway\Mapping\FieldMapper;
 use Gateway\Mapping\ReferenceChecker;
+use Gateway\Plugin\PluginFinder;
 use Gateway\Query\QueryParser;
 use Gateway\Schema\SchemaCache;
 
@@ -247,7 +249,19 @@ try {
         throw new HttpFehler(500, 'Konfiguration fehlerhaft. Details im Server-Log.');
     }
 
-    $konfigFehler = ConfigValidator::validate($config);
+    // Welche Treiber gibt es? Connector gefunden (PluginFinder, src/Connector) oder in bausteine.ersetzen,
+    // und die DriverFactory kennt ihn. Sucht nur, wenn der Cache fehlt oder veraltet ist.
+    $bausteine = is_array($config['bausteine'] ?? null) ? $config['bausteine'] : [];
+    $finder    = new PluginFinder(__DIR__ . '/cache', ($bausteine['automatischSuchen'] ?? $config['debug'] ?? false) === true);
+    // aus bausteine.ersetzen nur die Connectoren, Codecs bekommt später die CodecRegistry
+    $eigeneConnectoren = array_filter(is_array($bausteine['ersetzen'] ?? null) ? $bausteine['ersetzen'] : [],
+        fn(mixed $klasse): bool => is_string($klasse) && is_subclass_of($klasse, Connector::class));
+    $treiberVorhanden = array_keys(array_intersect_key(
+        $eigeneConnectoren + $finder->finden(__DIR__ . '/src/Connector', Connector::class),
+        DriverFactory::TREIBER,
+    ));
+
+    $konfigFehler = ConfigValidator::validate($config, $treiberVorhanden);
     $debug        = ($config['debug'] ?? false) === true;
     $fehlerbehandlung = new ErrorHandler($debug);   // ab jetzt mit dem echten debug-Wert
     $fehlerbehandlung->registrieren();
@@ -258,9 +272,9 @@ try {
     }
 
     // Dienste zusammenbauen. Keiner baut dabei schon eine Verbindung auf: Die öffnet erst der
-    // Treiber, wenn er sie braucht. Der PluginFinder kommt mit Schritt 6, bis dahin ist der
-    // PdoConnector fest eingetragen. In Schritt 8 übernimmt das Kernel::verdrahten().
-    $verbindungen = new ConnectionManager($config['verbindungen'], null, ['pdo' => PdoConnector::class]);
+    // Treiber, wenn er sie braucht. Den Connector dazu liefert der PluginFinder von oben.
+    // In Schritt 8 übernimmt das Kernel::verdrahten().
+    $verbindungen = new ConnectionManager($config['verbindungen'], $finder, $eigeneConnectoren);
     $schemaCache  = new SchemaCache(__DIR__ . '/cache/schema.php', (int) ($config['schema']['cacheSekunden'] ?? 60));
     $treiber      = new DriverFactory($verbindungen, $schemaCache, $config['ressourcen']);
     $parser       = new QueryParser($config['grenzen']['limitStandard'], $config['grenzen']['limitMaximum']);
