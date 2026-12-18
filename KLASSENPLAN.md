@@ -2206,19 +2206,19 @@ Interne Methoden der Wächter:
 | `docs.html` | Swagger UI | ✅. P3: lädt `api.php/_openapi` statt `openapi.yaml` |
 | `openapi.yaml` | handgeschriebene API-Beschreibung | ✅. P3: entfällt |
 | `login.sql` | Vorlage für die Login-Tabelle | ✅ |
-| `composer.json` | PSR-4-Autoloading | ✅. P3/P4: `suggest` für `symfony/yaml` und `phpoffice/phpspreadsheet`, `require-dev` für `phpunit/phpunit` |
+| `composer.json` | PSR-4-Autoloading | ✅. P3/P4: `suggest` für `symfony/yaml` und `phpoffice/phpspreadsheet`, `require-dev` für `phpunit/phpunit` ✅ |
 | `Aufgabe.md` | ursprüngliche Aufgabenstellung | bleibt |
 | `api_outerlayer/DataSource.php` | erster Entwurf einer Datenquelle | P2: löschen, die Idee steckt jetzt in `Driver` |
 
-### Tests — `tests/` ➕
+### Tests — `tests/` ✅ begonnen
 
-Mit PHPUnit, je eine Testklasse pro Klasse. Tests brauchen keinen Webserver, weil `Request` und `Response` keine Superglobals mehr anfassen.
+Mit PHPUnit (`require-dev` in `composer.json`, Konfiguration in `phpunit.xml.dist`), je eine Testklasse pro Klasse, Namespace `Gateway\Tests\` → `tests/`. Aufruf: `composer install`, dann `composer test`. Tests brauchen keinen Webserver, weil `Request` und `Response` keine Superglobals mehr anfassen.
 
 | Testklasse | prüft | Hinweis |
 |---|---|---|
-| `TypeCasterTest` | alle Typen, Grenzen, Dezimalkomma, Datumsformate, Fehlermeldungen | sofort möglich ✅ |
-| `TokenTest` | Erzeugen, Prüfen, manipuliert, abgelaufen, falsches Secret | sofort möglich ✅ |
-| `ConfigValidatorTest` | jede Regel mit einer passenden falschen Config | sofort möglich ✅ |
+| `TypeCasterTest` | alle Typen, Grenzen, Dezimalkomma, Datumsformate, Fehlermeldungen | ✅ `tests/Mapping/TypeCasterTest.php` |
+| `TokenTest` | Erzeugen, Prüfen, manipuliert, abgelaufen, falsches Secret | ✅ `tests/Security/TokenTest.php` |
+| `ConfigValidatorTest` | jede Regel mit einer passenden falschen Config | ✅ `tests/Config/ConfigValidatorTest.php` |
 | `RouterTest`, `RequestTest` | Pfade, Override, Header, Größenlimit | P2 |
 | `QueryParserTest`, `FieldMapperTest` | Filter, Sortierung, Namen, Pflichtfelder, Sammeln der Fehler | P2, mit festem Schema-Array |
 | `ConnectionManagerTest` | lazy, eine Verbindung pro Name, 503 | P2, mit SQLite im Speicher über `ersetzen` |

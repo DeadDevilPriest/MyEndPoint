@@ -93,26 +93,31 @@ Der Branch `api-2.0` baut diese API zu einem **universellen Gateway** aus: mehre
 
 | Datei / Ordner | Inhalt | Status |
 |---|---|---|
-| `api.php` | Die API (Version 1), eine Datei, prozedural | ✅ läuft, Anmeldung optional |
+| `api.php` | Einstiegspunkt: lädt die Klassen, startet den `Kernel` und sendet die Antwort | ✅ |
 | `config/gateway.php` | Konfiguration: Ressourcen, Verbindung, Grenzen, CORS | ✅ |
 | `config/.env.example` | Vorlage für `config/.env` (Daten- und Login-Datenbank, `TOKEN_SECRET`, `API_DEBUG`) – `.env` selbst ist nicht im Git | ✅ |
 | `config/.htaccess` | sperrt den Ordner für das Web | ✅ |
+| `src/Http/` | `Kernel`, `Request`, `Response`, `Router`, `Route`, `ErrorHandler`, `HttpFehler`, Controller in `src/Http/Controller/` | ✅ |
 | `src/Config/` | `ConfigLoader` (lädt `.env` + `gateway.php`), `ConfigValidator` (Prüfung beim Start) | ✅ |
-| `src/Mapping/TypeCaster.php` | Datentypen aus der Datenbank erkennen, Eingaben prüfen und umwandeln | ✅ |
-| `src/Security/` | `Login` (Konto prüfen), `Token` (HMAC-Token mit Ablauf), `KlartextPasswort` | ✅ |
+| `src/Plugin/`, `src/Connection/`, `src/Connector/` | `PluginFinder`, `ConnectionManager`, `PdoConnector` | ✅ |
+| `src/Driver/`, `src/Schema/`, `src/Query/` | `DriverFactory`, `PdoDriver`, `SchemaCache`, `QueryParser`, `Query` | ✅ |
+| `src/Mapping/` | `TypeCaster` (Datentypen erkennen und umwandeln), `FieldMapper`, `ReferenceChecker` | ✅ |
+| `src/Codec/` | `CodecRegistry`, `JsonCodec`, `FormCodec` | ✅ |
+| `src/Security/` | `Login` (Konto prüfen), `Token` (HMAC-Token mit Ablauf), `TokenWaechter`, `Kontext`, `Principal`, `KlartextPasswort` | ✅ |
 | `login.sql` | Vorlage für die Login-Tabelle (Benutzername, E-Mail, Passwort-Hash) | ✅ |
 | `bin/passwort-hash.php` | erzeugt den Hash für ein Passwort der Login-Tabelle | ✅ |
-| `src/…` (übrige Dateien) | Gerüst für Phase 2, noch leer | 🔜 |
-| `composer.json` | PSR-4-Autoloading (`Gateway\` → `src/`), optional | ✅ |
+| `src/…` (leere Dateien) | Gerüst für Phase 3 und 4 (`Help/`, `ActionGuard`, `CsvCodec`, `Record`) | 🔜 |
+| `datenbank/fahrzeugverwaltung.sql` | Beispiel-Datenbank mit Kreuztabelle und Demo-Login | ✅ |
+| `tests/`, `phpunit.xml.dist` | PHPUnit-Tests (`composer install`, dann `composer test`) | ✅ |
+| `composer.json` | PSR-4-Autoloading (`Gateway\` → `src/`), PHPUnit als `require-dev`. Für den Betrieb nicht nötig | ✅ |
 | `.htaccess` | URLs ohne `api.php`, sperrt `config/`, `src/`, `.git` … | ✅ |
-| `.gitignore` | `.idea/`, `config/.env`, `cache/`, `vendor/` | ✅ |
+| `.gitignore` | `.idea/`, `config/.env`, `cache/`, `vendor/`, `composer.lock`, `phpunit.xml` | ✅ |
 | `client/index.php` | HTML/JS-Client mit `fetch()`, Eingabefelder aus den Datentypen der API | ✅ |
 | `openapi.yaml` | OpenAPI-3-Beschreibung, Pfade von Hand gepflegt | ✅ (wird ersetzt, siehe [Swagger](#api-dokumentation-swagger)) |
 | `docs.html` | Swagger UI, lädt `openapi.yaml` | ✅ |
 | `HANDBUCH.md` | Benutzerhandbuch mit allen Hilfe-Befehlen | ✅ |
 | `KLASSENPLAN.md` | Plan aller Dateien und Klassen der 2.0: Aufgaben, Funktionsnamen, Wertetypen (ohne Code) | ✅ |
 | `Aufgabe.md` | Aufgabenstellung | – |
-| `api_outerlayer/DataSource.php` | Entwurf für das Treiber-Interface | ⚠️ noch ohne `<?php` und mit UTF-8-BOM, geht in Phase 2 in `src/Driver/Driver.php` auf und wird gelöscht |
 
 ---
 
@@ -468,7 +473,7 @@ Seit Phase 1 stehen die früheren Konstanten aus `api.php` in `config/gateway.ph
 | `Access-Control-Allow-Origin: *` | `cors.erlaubteUrspruenge` | ✅ |
 | `AUTH_*`, `TBL_BENUTZER` | `sicherheit` (`aktiv`, `login`, `header`, `token`) + `.env` (`LOGIN_DB_*`, `TOKEN_SECRET`), Anmeldung nur noch optional und über Token | ✅ |
 | `ROLLEN` | entfernt (Rollen kommen optional mit dem SecurityCore, S4) | ✅ |
-| `MYSQL_FEHLER` | bleibt vorerst in `api.php` | 🔜 in den PdoDriver (Phase 2) |
+| `MYSQL_FEHLER` | im `PdoDriver` (übersetzt MySQL-Fehlercodes in Statuscodes) | ✅ |
 
 Der `ConfigLoader` (`src/Config/ConfigLoader.php`) liest zuerst `config/.env` und übergibt die Werte an `gateway.php` als Array **`$env`**, also `$env['DB_USER']` statt `getenv('DB_USER')`. So wirkt eine Änderung an der `.env` sofort, ohne Apache-Neustart, und das Passwort landet nicht in der Prozessumgebung. In `api.php` stehen die Werte danach als Konstanten bereit (`RESSOURCEN`, `DB_VERBINDUNG`, `LIMIT_*`, `API_DEBUG`, `CORS_URSPRUENGE`). Version 1 kennt nur den Treiber `pdo` und eine Verbindung für alle Ressourcen. Ist OPcache aktiv, prüft PHP geänderte Dateien standardmäßig nur alle 2 Sekunden (`opcache.revalidate_freq`): Eine Änderung an `gateway.php` kann also kurz dauern, Änderungen an der `.env` wirken sofort.
 
@@ -1724,16 +1729,16 @@ Sobald die API außerhalb eines geschützten Netzes erreichbar ist oder mehrere 
 - [x] **Datentypen aus der Datenbank** (`Mapping\TypeCaster`, vorgezogen aus Phase 2): Grenzen in der Übersicht, jede Eingabe vor der Datenbank prüfen und umwandeln, Dezimalkomma, Datum `TT.MM.JJJJ`
 - [x] `config/` und interne Ordner per `.htaccess` für das Web gesperrt, CORS nur für erlaubte Adressen
 
-**Phase 2: Zerlegen in Klassen (Verhalten bleibt gleich)** – Schritte und Klassen im Einzelnen: [Klassenplan](KLASSENPLAN.md#19-reihenfolge-der-umsetzung-phase-2)
-- [ ] **`ConnectionManager` + `PdoConnector` ersetzen `db()`** (erster Schritt, der Rest von `api.php` läuft unverändert weiter). Verbindungsfehler → `503`.
-- [ ] `ConnectionManager` mit **mehreren Verbindungen** (Ressourcen auf verschiedenen Verbindungen; Voraussetzung für [Eigene Datenbank pro Kunde](#eigene-datenbank-pro-kunde)). Die Einschränkung „eine Verbindung für alle Ressourcen“ im `ConfigValidator` fällt weg.
-- [ ] `Response`, `ErrorHandler`, `Router`, `Request`
-- [ ] `PdoDriver` mit `schema()` + Schema-Cache, holt die Verbindung beim `ConnectionManager`
-- [ ] `FieldMapper`, `ReferenceChecker`
-- [ ] `PluginFinder` mit Cache, atomarem Schreiben und den Betriebsarten Entwicklung/Produktion
-- [ ] `Connector`- und `Codec`-Bausteine über den `PluginFinder` laden, `bausteine.abschalten` / `ersetzen`
-- [ ] `JsonCodec`, `FormCodec`
-- [ ] `api.php` startet nur noch den Kernel. Client und Swagger funktionieren unverändert.
+**Phase 2: Zerlegen in Klassen (Verhalten bleibt gleich)** ✅ – Schritte und Klassen im Einzelnen: [Klassenplan](KLASSENPLAN.md#19-reihenfolge-der-umsetzung-phase-2)
+- [x] **`ConnectionManager` + `PdoConnector` ersetzen `db()`** (erster Schritt, der Rest von `api.php` läuft unverändert weiter). Verbindungsfehler → `503`.
+- [x] `ConnectionManager` mit **mehreren Verbindungen** (Ressourcen auf verschiedenen Verbindungen; Voraussetzung für [Eigene Datenbank pro Kunde](#eigene-datenbank-pro-kunde)). Die Einschränkung „eine Verbindung für alle Ressourcen“ im `ConfigValidator` fällt weg.
+- [x] `Response`, `ErrorHandler`, `Router`, `Request`
+- [x] `PdoDriver` mit `schema()` + Schema-Cache, holt die Verbindung beim `ConnectionManager`
+- [x] `FieldMapper`, `ReferenceChecker`
+- [x] `PluginFinder` mit Cache, atomarem Schreiben und den Betriebsarten Entwicklung/Produktion
+- [x] `Connector`- und `Codec`-Bausteine über den `PluginFinder` laden, `bausteine.abschalten` / `ersetzen`
+- [x] `JsonCodec`, `FormCodec`
+- [x] `api.php` startet nur noch den Kernel. Client und Swagger funktionieren unverändert.
 
 **Phase 3: Hilfe und neue Funktionen**
 - [ ] **Hilfe-Befehle:** `/_hilfe`, `/_hilfe/<ressource>`, `/_hilfe/filter|formate|fehler`, `?_hilfe`, Text- und JSON-Ausgabe
