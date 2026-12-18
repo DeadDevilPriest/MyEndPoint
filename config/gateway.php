@@ -74,6 +74,9 @@ return [
         'fahrzeugarten'  => ['verbindung' => 'fahrzeuge', 'quelle' => 'fahrzeugarten'],
         'treibstoffe'    => ['verbindung' => 'fahrzeuge', 'quelle' => 'treibstoffe'],
         'fahrzeughalter' => ['verbindung' => 'fahrzeuge', 'quelle' => 'fahrzeughalter'],
+        'ausstattungen'  => ['verbindung' => 'fahrzeuge', 'quelle' => 'ausstattungen'],
+        // Kreuztabelle (n:m): welches Fahrzeug hat welche Ausstattung, Aufbau in datenbank/fahrzeugverwaltung.sql
+        'fahrzeugausstattung' => ['verbindung' => 'fahrzeuge', 'quelle' => 'fahrzeugausstattung'],
     ],
 
     // SecurityCore (optional). Umgesetzt: Anmeldung über die Login-Datenbank + Token.
