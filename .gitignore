@@ -7,3 +7,8 @@ config/.env
 # Erzeugte Dateien
 cache/
 vendor/
+
+# Nur für die Entwicklung (PHPUnit): composer.lock hängt von der PHP-Version ab,
+# phpunit.xml ist die eigene Variante von phpunit.xml.dist
+composer.lock
+phpunit.xml
